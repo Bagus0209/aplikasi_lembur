@@ -312,15 +312,16 @@ function writeEntryToRow_(sheet, rowIndex, payload) {
   }
 
   const parts = dateIso.split("-").map(Number);
-  // Gunakan jam 12:00 siang agar tanggal tidak pernah bergeser H-1 akibat beda zona waktu Apps Script vs Sheet
-  const dateObj = new Date(parts[0], (parts[1] || 1) - 1, parts[2] || 1, 12, 0, 0);
-  const dayName = String(payload.dayName || "").trim() || HARI_INDO[dateObj.getDay()];
+  const utcDate = new Date(Date.UTC(parts[0], (parts[1] || 1) - 1, parts[2] || 1));
+  const dayName = String(payload.dayName || "").trim() || HARI_INDO[utcDate.getUTCDay()];
 
   const startNum = hhmmToSheetDecimal_(startTime);
   const endNum = hhmmToSheetDecimal_(endTime);
   const accurateHours = Math.round(((endMin - startMin) / 60) * 100) / 100;
 
-  sheet.getRange(rowIndex, 2).setValue(dateObj);
+  // Tulis string ISO "YYYY-MM-DD" langsung agar Google Sheet mem-parsing tanggal
+  // di zona waktu Sheet itu sendiri (100% kebal pergeseran H-1 beda timezone)
+  sheet.getRange(rowIndex, 2).setValue(dateIso);
   sheet.getRange(rowIndex, 3).setValue(dayName);
   sheet.getRange(rowIndex, 4).setValue(desc); // D:E di-merge, tulis di D saja
   sheet.getRange(rowIndex, 6).setValue(startNum).setNumberFormat("0.00");
@@ -466,8 +467,8 @@ function pad2_(n) {
 function weekdayFromIso_(iso) {
   if (!iso || iso.indexOf("-") === -1) return "";
   const p = iso.split("-").map(Number);
-  const d = new Date(p[0], (p[1] || 1) - 1, p[2] || 1, 12, 0, 0);
-  return HARI_INDO[d.getDay()] || "";
+  const d = new Date(Date.UTC(p[0], (p[1] || 1) - 1, p[2] || 1));
+  return HARI_INDO[d.getUTCDay()] || "";
 }
 
 function formatDateCell_(val, tz) {
