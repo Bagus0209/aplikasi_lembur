@@ -130,8 +130,8 @@ function handleSyncAll_(ss, settings) {
     approvedByRole: String(sheet.getRange("E40").getDisplayValue() || "").trim()
   };
 
-  const workdayEntries = readTableEntries_(sheet, "workday", WORKDAY_FIRST_ROW, WORKDAY_LAST_ROW);
-  const offdayEntries = readTableEntries_(sheet, "offday", OFFDAY_FIRST_ROW, OFFDAY_LAST_ROW);
+  const workdayEntries = readTableEntries_(ss, sheet, "workday", WORKDAY_FIRST_ROW, WORKDAY_LAST_ROW);
+  const offdayEntries = readTableEntries_(ss, sheet, "offday", OFFDAY_FIRST_ROW, OFFDAY_LAST_ROW);
 
   return {
     ok: true,
@@ -255,7 +255,8 @@ function handleArchiveAndReset_(ss, settings, payload) {
   return handleSyncAll_(ss, settings);
 }
 
-function readTableEntries_(sheet, tableType, firstRow, lastRow) {
+function readTableEntries_(ss, sheet, tableType, firstRow, lastRow) {
+  const tz = ss.getSpreadsheetTimeZone() || "Asia/Jakarta";
   const numRows = lastRow - firstRow + 1;
   const values = sheet.getRange(firstRow, 1, numRows, 8).getValues();
   const list = [];
@@ -271,9 +272,9 @@ function readTableEntries_(sheet, tableType, firstRow, lastRow) {
 
     if (!dateRaw && !descRaw && !(Number(endRaw) > 0)) continue;
 
-    const dateIso = formatDateCell_(dateRaw);
-    const startTime = parseSheetTimeToHHMM_(startRaw, tableType === "offday" ? "08:30" : "17:30");
-    const endTime = parseSheetTimeToHHMM_(endRaw, "19:00");
+    const dateIso = formatDateCell_(dateRaw, tz);
+    const startTime = parseSheetTimeToHHMM_(startRaw, tableType === "offday" ? "08:30" : "17:30", tz);
+    const endTime = parseSheetTimeToHHMM_(endRaw, "19:00", tz);
     const realMinutes = Math.max(0, hhmmToMinutes_(endTime) - hhmmToMinutes_(startTime));
     const accurateHours = Math.round((realMinutes / 60) * 100) / 100;
 
@@ -311,27 +312,27 @@ function writeEntryToRow_(sheet, rowIndex, payload) {
   }
 
   const parts = dateIso.split("-").map(Number);
-  const dateObj = new Date(parts[0], (parts[1] || 1) - 1, parts[2] || 1);
+  // Gunakan jam 12:00 siang agar tanggal tidak pernah bergeser H-1 akibat beda zona waktu Apps Script vs Sheet
+  const dateObj = new Date(parts[0], (parts[1] || 1) - 1, parts[2] || 1, 12, 0, 0);
   const dayName = String(payload.dayName || "").trim() || HARI_INDO[dateObj.getDay()];
 
   const startNum = hhmmToSheetDecimal_(startTime);
   const endNum = hhmmToSheetDecimal_(endTime);
+  const accurateHours = Math.round(((endMin - startMin) / 60) * 100) / 100;
 
   sheet.getRange(rowIndex, 2).setValue(dateObj);
   sheet.getRange(rowIndex, 3).setValue(dayName);
   sheet.getRange(rowIndex, 4).setValue(desc); // D:E di-merge, tulis di D saja
   sheet.getRange(rowIndex, 6).setValue(startNum).setNumberFormat("0.00");
   sheet.getRange(rowIndex, 7).setValue(endNum).setNumberFormat("0.00");
-  sheet.getRange(rowIndex, 8)
-    .setFormula(buildAccurateHoursFormula_(rowIndex))
-    .setNumberFormat("0.00");
+  // Tulis angka jam akurat langsung agar bebas #ERROR! di semua locale Google Sheet (Indonesia/US)
+  sheet.getRange(rowIndex, 8).setValue(accurateHours).setNumberFormat("0.00");
 }
 
 function clearRowAndCompact_(sheet, rowIndex, tableType) {
   const firstRow = tableType === "offday" ? OFFDAY_FIRST_ROW : WORKDAY_FIRST_ROW;
   const lastRow = tableType === "offday" ? OFFDAY_LAST_ROW : WORKDAY_LAST_ROW;
 
-  // Kumpulkan seluruh baris terisi kecuali rowIndex
   const remaining = [];
   for (var r = firstRow; r <= lastRow; r++) {
     if (r === rowIndex) continue;
@@ -352,14 +353,13 @@ function clearRowAndCompact_(sheet, rowIndex, tableType) {
 
   for (var i = 0; i < remaining.length; i++) {
     const rTarget = firstRow + i;
+    const accurateHours = computeHoursFromSheetDecimals_(remaining[i].f, remaining[i].g);
     sheet.getRange(rTarget, 2).setValue(remaining[i].b);
     sheet.getRange(rTarget, 3).setValue(remaining[i].c);
     sheet.getRange(rTarget, 4).setValue(remaining[i].d);
     sheet.getRange(rTarget, 6).setValue(remaining[i].f).setNumberFormat("0.00");
     sheet.getRange(rTarget, 7).setValue(remaining[i].g).setNumberFormat("0.00");
-    sheet.getRange(rTarget, 8)
-      .setFormula(buildAccurateHoursFormula_(rTarget))
-      .setNumberFormat("0.00");
+    sheet.getRange(rTarget, 8).setValue(accurateHours).setNumberFormat("0.00");
   }
 }
 
@@ -370,29 +370,35 @@ function clearTableRowsOnly_(sheet, firstRow, lastRow) {
     sheet.getRange(r, 4).clearContent();
     sheet.getRange(r, 6).clearContent();
     sheet.getRange(r, 7).clearContent();
-    sheet.getRange(r, 8).setValue(0);
+    sheet.getRange(r, 8).setValue(0).setNumberFormat("0.00");
   }
 }
 
 function fixTableFormulas_(sheet, firstRow, lastRow) {
   for (var r = firstRow; r <= lastRow; r++) {
-    const f = Number(sheet.getRange(r, 6).getValue()) || 0;
-    const g = Number(sheet.getRange(r, 7).getValue()) || 0;
-    if (f > 0 && g > 0) {
-      sheet.getRange(r, 8).setFormula(buildAccurateHoursFormula_(r)).setNumberFormat("0.00");
-    } else {
-      sheet.getRange(r, 8).setValue(0);
-    }
+    const f = sheet.getRange(r, 6).getValue();
+    const g = sheet.getRange(r, 7).getValue();
+    const accurateHours = computeHoursFromSheetDecimals_(f, g);
+    sheet.getRange(r, 8).setValue(accurateHours).setNumberFormat("0.00");
   }
 }
 
-function ensureTotalFormulas_(sheet) {
-  sheet.getRange(WORKDAY_TOTAL_CELL).setFormula("=SUM(H" + WORKDAY_FIRST_ROW + ":H" + WORKDAY_LAST_ROW + ")");
-  sheet.getRange(OFFDAY_TOTAL_CELL).setFormula("=SUM(H" + OFFDAY_FIRST_ROW + ":H" + OFFDAY_LAST_ROW + ")");
+function computeHoursFromSheetDecimals_(startVal, endVal) {
+  const f = Number(String(startVal || 0).replace(",", ".")) || 0;
+  const g = Number(String(endVal || 0).replace(",", ".")) || 0;
+  if (f <= 0 || g <= 0) return 0;
+  const startH = Math.floor(f);
+  const startM = Math.round((f - startH) * 100);
+  const endH = Math.floor(g);
+  const endM = Math.round((g - endH) * 100);
+  const diffMin = (endH * 60 + endM) - (startH * 60 + startM);
+  if (diffMin <= 0) return 0;
+  return Math.round((diffMin / 60) * 100) / 100;
 }
 
-function buildAccurateHoursFormula_(r) {
-  return "=IF(AND(F" + r + ">0,G" + r + ">0),ROUND(((INT(G" + r + ")*60+ROUND(MOD(G" + r + ",1)*100,0))-(INT(F" + r + ")*60+ROUND(MOD(F" + r + ",1)*100,0)))/60,2),0)";
+function ensureTotalFormulas_(sheet) {
+  sheet.getRange(WORKDAY_TOTAL_CELL).setFormula("=SUM(H" + WORKDAY_FIRST_ROW + ":H" + WORKDAY_LAST_ROW + ")").setNumberFormat("0.00");
+  sheet.getRange(OFFDAY_TOTAL_CELL).setFormula("=SUM(H" + OFFDAY_FIRST_ROW + ":H" + OFFDAY_LAST_ROW + ")").setNumberFormat("0.00");
 }
 
 function findFirstEmptyRow_(sheet, firstRow, lastRow) {
@@ -436,10 +442,10 @@ function hhmmToSheetDecimal_(hhmm) {
   return Number((h + m / 100).toFixed(2));
 }
 
-function parseSheetTimeToHHMM_(val, fallback) {
+function parseSheetTimeToHHMM_(val, fallback, tz) {
   if (val === "" || val === null || val === undefined) return fallback;
   if (Object.prototype.toString.call(val) === "[object Date]") {
-    return Utilities.formatDate(val, Session.getScriptTimeZone(), "HH:mm");
+    return Utilities.formatDate(val, tz || Session.getScriptTimeZone(), "HH:mm");
   }
   const str = String(val).trim();
   if (str.indexOf(":") !== -1) {
@@ -460,14 +466,14 @@ function pad2_(n) {
 function weekdayFromIso_(iso) {
   if (!iso || iso.indexOf("-") === -1) return "";
   const p = iso.split("-").map(Number);
-  const d = new Date(p[0], (p[1] || 1) - 1, p[2] || 1);
+  const d = new Date(p[0], (p[1] || 1) - 1, p[2] || 1, 12, 0, 0);
   return HARI_INDO[d.getDay()] || "";
 }
 
-function formatDateCell_(val) {
+function formatDateCell_(val, tz) {
   if (!val) return "";
   if (Object.prototype.toString.call(val) === "[object Date]") {
-    return Utilities.formatDate(val, Session.getScriptTimeZone(), "yyyy-MM-dd");
+    return Utilities.formatDate(val, tz || Session.getScriptTimeZone(), "yyyy-MM-dd");
   }
   return String(val).replace(/^'/, "");
 }
