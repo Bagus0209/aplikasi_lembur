@@ -190,6 +190,11 @@ export async function fixSheetFormulas(config: SyncConfig): Promise<OvertimeStat
   return parseResponseState(res);
 }
 
+export async function sortSheetTables(config: SyncConfig): Promise<OvertimeState> {
+  const res = await callAppsScript(config, 'sortTables');
+  return parseResponseState(res);
+}
+
 export async function archiveAndResetPeriod(
   config: SyncConfig,
   nextPeriod: string

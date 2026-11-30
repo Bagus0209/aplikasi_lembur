@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  computeChronologicalSlot,
   computeDuration,
   computeOvertimeSummary,
   createEmptyOvertimeState,
@@ -118,5 +119,40 @@ describe('Mesin Perhitungan LemburKu (Overtime Sheet)', () => {
     const previewOff = previewQuotaWithNewEntry(state, 'offday', 540);
     expect(previewOff.affectsQuota).toBe(false);
     expect(previewOff.usedAfter).toBe(37.5);
+  });
+
+  it('menghitung posisi urutan kronologis otomatis (misal tanggal lebih awal masuk ke #1/15)', () => {
+    const existing = [
+      {
+        rowIndex: 7,
+        no: 1,
+        tableType: 'workday' as const,
+        date: '2026-11-16',
+        dayName: 'Senin',
+        description: 'Site A',
+        startTime: '17:30',
+        endTime: '20:30',
+        sheetHours: 3,
+        accurateHours: 3,
+        durationMinutes: 180
+      },
+      {
+        rowIndex: 8,
+        no: 2,
+        tableType: 'workday' as const,
+        date: '2026-11-20',
+        dayName: 'Jumat',
+        description: 'Site B',
+        startTime: '17:30',
+        endTime: '20:30',
+        sheetHours: 3,
+        accurateHours: 3,
+        durationMinutes: 180
+      }
+    ];
+
+    expect(computeChronologicalSlot(existing, '2026-11-12', '17:30')).toBe(1);
+    expect(computeChronologicalSlot(existing, '2026-11-18', '17:30')).toBe(2);
+    expect(computeChronologicalSlot(existing, '2026-11-25', '17:30')).toBe(3);
   });
 });

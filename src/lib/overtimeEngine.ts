@@ -248,6 +248,23 @@ export function computeOvertimeSummary(
   };
 }
 
+export function computeChronologicalSlot(
+  entries: OvertimeEntry[],
+  dateIso: string,
+  startTime: string
+): number {
+  const startMin = hhmmToMinutes(startTime);
+  let pos = 1;
+  for (const item of entries) {
+    if (item.date < dateIso) {
+      pos += 1;
+    } else if (item.date === dateIso && hhmmToMinutes(item.startTime) <= startMin) {
+      pos += 1;
+    }
+  }
+  return pos;
+}
+
 export function previewQuotaWithNewEntry(
   state: OvertimeState,
   tableType: OvertimeTableType,

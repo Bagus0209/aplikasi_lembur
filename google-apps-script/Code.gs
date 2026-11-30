@@ -96,6 +96,9 @@ function doPost(e) {
       case "fixFormulas":
         return jsonResponse_(handleFixFormulas_(ss, settings));
 
+      case "sortTables":
+        return jsonResponse_(handleSortTables_(ss, settings));
+
       case "archiveAndResetPeriod":
         return jsonResponse_(handleArchiveAndReset_(ss, settings, req.payload));
 
@@ -164,6 +167,7 @@ function handleAddEntry_(ss, settings, payload) {
   }
 
   writeEntryToRow_(sheet, targetRow, payload);
+  sortTableByDate_(ss, sheet, tableType);
   ensureTotalFormulas_(sheet);
 
   return handleSyncAll_(ss, settings);
@@ -178,8 +182,8 @@ function handleUpdateEntry_(ss, settings, payload) {
   if (oldTable === newTable) {
     validateRowInTable_(oldRow, newTable);
     writeEntryToRow_(sheet, oldRow, payload);
+    sortTableByDate_(ss, sheet, newTable);
   } else {
-    // Pindahkan baris ke tabel yang satunya
     validateRowInTable_(oldRow, oldTable);
     const destFirst = newTable === "offday" ? OFFDAY_FIRST_ROW : WORKDAY_FIRST_ROW;
     const destLast = newTable === "offday" ? OFFDAY_LAST_ROW : WORKDAY_LAST_ROW;
@@ -189,6 +193,8 @@ function handleUpdateEntry_(ss, settings, payload) {
     }
     writeEntryToRow_(sheet, destRow, payload);
     clearRowAndCompact_(sheet, oldRow, oldTable);
+    sortTableByDate_(ss, sheet, oldTable);
+    sortTableByDate_(ss, sheet, newTable);
   }
 
   ensureTotalFormulas_(sheet);
@@ -201,6 +207,7 @@ function handleDeleteEntry_(ss, settings, payload) {
   const tableType = rowIndex >= OFFDAY_FIRST_ROW && rowIndex <= OFFDAY_LAST_ROW ? "offday" : "workday";
   validateRowInTable_(rowIndex, tableType);
   clearRowAndCompact_(sheet, rowIndex, tableType);
+  sortTableByDate_(ss, sheet, tableType);
   ensureTotalFormulas_(sheet);
   return handleSyncAll_(ss, settings);
 }
@@ -226,6 +233,69 @@ function handleFixFormulas_(ss, settings) {
   fixTableFormulas_(sheet, OFFDAY_FIRST_ROW, OFFDAY_LAST_ROW);
   ensureTotalFormulas_(sheet);
   return handleSyncAll_(ss, settings);
+}
+
+function handleSortTables_(ss, settings) {
+  const sheet = getMainFormSheet_(ss);
+  sortTableByDate_(ss, sheet, "workday");
+  sortTableByDate_(ss, sheet, "offday");
+  ensureTotalFormulas_(sheet);
+  return handleSyncAll_(ss, settings);
+}
+
+/**
+ * Mengurutkan seluruh baris terisi pada tabel Workday / Off Day berdasarkan tanggal terkecil -> terbesar
+ * tanpa mengubah nomor urut kolom A, merge D:E, border, logo, maupun blok tanda tangan.
+ */
+function sortTableByDate_(ss, sheet, tableType) {
+  const tz = ss.getSpreadsheetTimeZone() || "Asia/Jakarta";
+  const firstRow = tableType === "offday" ? OFFDAY_FIRST_ROW : WORKDAY_FIRST_ROW;
+  const lastRow = tableType === "offday" ? OFFDAY_LAST_ROW : WORKDAY_LAST_ROW;
+  const numRows = lastRow - firstRow + 1;
+  const values = sheet.getRange(firstRow, 1, numRows, 8).getValues();
+
+  const items = [];
+  for (var i = 0; i < values.length; i++) {
+    const b = values[i][1];
+    const c = String(values[i][2] || "").trim();
+    const d = String(values[i][3] || "").trim();
+    const f = values[i][5];
+    const g = values[i][6];
+    if (!b && !d && !(Number(g) > 0)) continue;
+
+    const dateIso = formatDateCell_(b, tz);
+    const startNum = Number(String(f || 0).replace(",", ".")) || 0;
+    const endNum = Number(String(g || 0).replace(",", ".")) || 0;
+    const hours = computeHoursFromSheetDecimals_(startNum, endNum);
+
+    items.push({
+      dateIso: dateIso,
+      dayName: c || weekdayFromIso_(dateIso),
+      desc: d,
+      startNum: startNum,
+      endNum: endNum,
+      hours: hours
+    });
+  }
+
+  items.sort(function (a, b) {
+    if (a.dateIso !== b.dateIso) {
+      return a.dateIso < b.dateIso ? -1 : 1;
+    }
+    return a.startNum - b.startNum;
+  });
+
+  clearTableRowsOnly_(sheet, firstRow, lastRow);
+
+  for (var j = 0; j < items.length; j++) {
+    const rTarget = firstRow + j;
+    sheet.getRange(rTarget, 2).setValue(items[j].dateIso);
+    sheet.getRange(rTarget, 3).setValue(items[j].dayName);
+    sheet.getRange(rTarget, 4).setValue(items[j].desc);
+    sheet.getRange(rTarget, 6).setValue(items[j].startNum).setNumberFormat("0.00");
+    sheet.getRange(rTarget, 7).setValue(items[j].endNum).setNumberFormat("0.00");
+    sheet.getRange(rTarget, 8).setValue(items[j].hours).setNumberFormat("0.00");
+  }
 }
 
 function handleArchiveAndReset_(ss, settings, payload) {

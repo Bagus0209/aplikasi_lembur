@@ -16,6 +16,7 @@ interface SheetListViewProps {
   isBusy: boolean;
   onEditEntry: (entry: OvertimeEntry) => void;
   onDeleteEntry: (rowIndex: number) => Promise<void>;
+  onSortTables: () => Promise<void>;
   onGoToInput: () => void;
 }
 
@@ -25,6 +26,7 @@ export function SheetListView({
   isBusy,
   onEditEntry,
   onDeleteEntry,
+  onSortTables,
   onGoToInput
 }: SheetListViewProps): React.ReactElement {
   const [confirmRow, setConfirmRow] = useState<number | null>(null);
@@ -138,16 +140,26 @@ export function SheetListView({
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between gap-2">
-        <h2 className="text-base font-bold text-[#0F172A]">
+        <h2 className="text-base font-bold text-[#0F172A] truncate">
           Isi Overtime Sheet ({state.meta.period || 'Periode'})
         </h2>
-        <button
-          type="button"
-          onClick={onGoToInput}
-          className="min-h-[38px] rounded-xl bg-[#1E3A5F] px-3 text-xs font-bold text-white"
-        >
-          + Tambah
-        </button>
+        <div className="flex items-center gap-1.5 shrink-0">
+          <button
+            type="button"
+            disabled={isBusy}
+            onClick={() => void onSortTables()}
+            className="min-h-[38px] rounded-xl border border-[#CBD5E1] bg-white px-2.5 text-[11px] font-bold text-[#1E3A5F] hover:bg-[#EFF6FF] disabled:opacity-60"
+          >
+            Urutkan Tgl
+          </button>
+          <button
+            type="button"
+            onClick={onGoToInput}
+            className="min-h-[38px] rounded-xl bg-[#1E3A5F] px-3 text-xs font-bold text-white"
+          >
+            + Tambah
+          </button>
+        </div>
       </div>
 
       {renderList(

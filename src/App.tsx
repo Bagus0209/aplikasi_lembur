@@ -20,6 +20,7 @@ import {
   loadSyncConfig,
   saveLocalOvertimeState,
   saveSyncConfig,
+  sortSheetTables,
   syncFromGoogleSheet,
   updateOvertimeEntry,
   updateOvertimeSettings,
@@ -210,6 +211,17 @@ export function App(): React.ReactElement {
     }
   };
 
+  const handleSortTables = async () => {
+    setIsBusy(true);
+    try {
+      const next = await sortSheetTables(syncConfig);
+      setState(next);
+      showNotice('Seluruh baris Workday & Off Day sudah diurutkan dari tanggal paling awal.');
+    } finally {
+      setIsBusy(false);
+    }
+  };
+
   const handleArchiveAndReset = async (nextPeriod: string) => {
     setIsBusy(true);
     try {
@@ -328,6 +340,7 @@ export function App(): React.ReactElement {
               isBusy={isBusy}
               onEditEntry={(entry) => setEditingEntry(entry)}
               onDeleteEntry={handleDeleteEntry}
+              onSortTables={handleSortTables}
               onGoToInput={() => setActiveTab('record')}
             />
           )}

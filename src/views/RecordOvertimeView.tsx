@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import type { EntryPayload } from '../lib/api';
 import {
+  computeChronologicalSlot,
   computeDuration,
   defaultStartTimeForTable,
   formatHours,
@@ -47,15 +48,13 @@ export function RecordOvertimeView({
   const duration = computeDuration(startTime, endTime);
   const quotaPreview = previewQuotaWithNewEntry(state, targetTable, duration.minutes);
 
-  const isTableFull =
-    targetTable === 'offday'
-      ? state.offdayEntries.length >= OFFDAY_MAX_SLOTS
-      : state.workdayEntries.length >= WORKDAY_MAX_SLOTS;
-
-  const nextSlotNumber =
-    targetTable === 'offday'
-      ? state.offdayEntries.length + 1
-      : state.workdayEntries.length + 1;
+  const targetEntries =
+    targetTable === 'offday' ? state.offdayEntries : state.workdayEntries;
+  const maxSlots =
+    targetTable === 'offday' ? OFFDAY_MAX_SLOTS : WORKDAY_MAX_SLOTS;
+  const isTableFull = targetEntries.length >= maxSlots;
+  const predictedSlot = computeChronologicalSlot(targetEntries, date, startTime);
+  const willShiftOthers = predictedSlot <= targetEntries.length;
 
   const handleDateChange = (nextDate: string) => {
     setDate(nextDate);
@@ -239,24 +238,27 @@ export function RecordOvertimeView({
 
         {/* Penanda Jelas Tabel Tujuan di Google Sheet */}
         <div
-          className={`rounded-xl border px-3 py-2.5 text-xs flex items-center justify-between gap-2 ${
+          className={`rounded-xl border px-3 py-2.5 text-xs space-y-0.5 ${
             targetTable === 'offday'
               ? 'bg-[#FFFBEB] border-[#FCD34D] text-[#92400E]'
               : 'bg-[#F8FAFC] border-[#CBD5E1] text-[#1E3A5F]'
           }`}
         >
-          <span className="font-bold">
-            {targetTable === 'offday'
-              ? 'Masuk ke: Tabel Bawah (Off Day)'
-              : 'Masuk ke: Tabel Atas (Workday)'}
-          </span>
-          <span className="font-bold tnum">
-            {isTableFull
-              ? 'PENUH'
-              : `Slot #${nextSlotNumber}/${
-                  targetTable === 'offday' ? OFFDAY_MAX_SLOTS : WORKDAY_MAX_SLOTS
-                }`}
-          </span>
+          <div className="flex items-center justify-between gap-2">
+            <span className="font-bold">
+              {targetTable === 'offday'
+                ? 'Masuk ke: Tabel Bawah (Off Day)'
+                : 'Masuk ke: Tabel Atas (Workday)'}
+            </span>
+            <span className="font-bold tnum">
+              {isTableFull ? 'PENUH' : `Urutan #${predictedSlot}/${maxSlots}`}
+            </span>
+          </div>
+          {!isTableFull && willShiftOthers && (
+            <p className="text-[11px] font-medium opacity-90">
+              Otomatis disisipkan di baris #{predictedSlot} sesuai urutan tanggal; baris setelahnya bergeser ke bawah.
+            </p>
+          )}
         </div>
 
         {/* 2. Deskripsi */}
