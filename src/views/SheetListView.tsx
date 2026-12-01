@@ -7,7 +7,11 @@ import {
   OFFDAY_MAX_SLOTS,
   WORKDAY_MAX_SLOTS
 } from '../lib/overtimeEngine';
-import { exportOvertimePdf } from '../lib/reportExporter';
+import {
+  buildGoogleSheetXlsxUrl,
+  exportOvertimeExcel,
+  exportOvertimePdf
+} from '../lib/reportExporter';
 import type { OvertimeEntry, OvertimeState } from '../lib/types';
 
 interface SheetListViewProps {
@@ -30,7 +34,9 @@ export function SheetListView({
   onGoToInput
 }: SheetListViewProps): React.ReactElement {
   const [confirmRow, setConfirmRow] = useState<number | null>(null);
+  const [isExportingExcel, setIsExportingExcel] = useState(false);
   const s = computeOvertimeSummary(state);
+  const sheetXlsxUrl = buildGoogleSheetXlsxUrl(spreadsheetUrl);
 
   const renderList = (
     title: string,
@@ -210,22 +216,51 @@ export function SheetListView({
 
       {/* Ekspor & Cetak */}
       <div className="space-y-2">
-        <button
-          type="button"
-          onClick={() => void exportOvertimePdf(state)}
-          className="w-full min-h-[48px] rounded-xl bg-[#1E3A5F] px-4 text-sm font-bold text-white hover:bg-[#152A45]"
-        >
-          Unduh Overtime Sheet (PDF)
-        </button>
+        <div className="grid grid-cols-2 gap-2">
+          <button
+            type="button"
+            disabled={isExportingExcel}
+            onClick={async () => {
+              setIsExportingExcel(true);
+              try {
+                await exportOvertimeExcel(state);
+              } finally {
+                setIsExportingExcel(false);
+              }
+            }}
+            className="min-h-[48px] rounded-xl bg-[#0D6848] px-3 text-xs font-bold text-white hover:bg-[#095036] disabled:opacity-60"
+          >
+            {isExportingExcel ? 'Menyiapkan Excel...' : 'Ekspor Excel (.xlsx)'}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => void exportOvertimePdf(state)}
+            className="min-h-[48px] rounded-xl bg-[#1E3A5F] px-3 text-xs font-bold text-white hover:bg-[#152A45]"
+          >
+            Unduh PDF
+          </button>
+        </div>
+
+        {sheetXlsxUrl && (
+          <a
+            href={sheetXlsxUrl}
+            target="_blank"
+            rel="noreferrer"
+            className="flex min-h-[44px] w-full items-center justify-center rounded-xl border border-[#0D6848] bg-[#ECFDF5] px-4 text-xs font-bold text-[#0D6848]"
+          >
+            Unduh Excel Asli dari Google Sheet (Dengan Logo)
+          </a>
+        )}
 
         {spreadsheetUrl && (
           <a
             href={spreadsheetUrl}
             target="_blank"
             rel="noreferrer"
-            className="flex min-h-[44px] w-full items-center justify-center rounded-xl border border-[#1E3A5F] bg-white px-4 text-xs font-bold text-[#1E3A5F]"
+            className="flex min-h-[44px] w-full items-center justify-center rounded-xl border border-[#CBD5E1] bg-white px-4 text-xs font-bold text-[#1E3A5F]"
           >
-            Buka Google Sheet Asli (Dengan Logo Perusahaan)
+            Buka Google Sheet Asli di Tab Baru
           </a>
         )}
       </div>
