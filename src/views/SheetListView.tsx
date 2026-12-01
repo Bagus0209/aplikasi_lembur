@@ -17,20 +17,24 @@ import type { OvertimeEntry, OvertimeState } from '../lib/types';
 interface SheetListViewProps {
   state: OvertimeState;
   spreadsheetUrl?: string;
+  signatureDataUrl: string;
   isBusy: boolean;
   onEditEntry: (entry: OvertimeEntry) => void;
   onDeleteEntry: (rowIndex: number) => Promise<void>;
   onSortTables: () => Promise<void>;
+  onOpenSignatureModal: () => void;
   onGoToInput: () => void;
 }
 
 export function SheetListView({
   state,
   spreadsheetUrl,
+  signatureDataUrl,
   isBusy,
   onEditEntry,
   onDeleteEntry,
   onSortTables,
+  onOpenSignatureModal,
   onGoToInput
 }: SheetListViewProps): React.ReactElement {
   const [confirmRow, setConfirmRow] = useState<number | null>(null);
@@ -184,32 +188,67 @@ export function SheetListView({
         OFFDAY_MAX_SLOTS
       )}
 
-      {/* Ringkasan Blok Tanda Tangan (Read-Only dari Sheet1) */}
+      {/* Ringkasan Blok Tanda Tangan + Atur Tanda Tangan Digital */}
       <section className="rounded-2xl bg-white p-4 border border-[#E2E8F0] space-y-2.5">
-        <h3 className="text-xs font-bold text-[#0F172A]">
-          Blok Persetujuan & Tanda Tangan (Utuh di Sheet1)
-        </h3>
+        <div className="flex items-center justify-between gap-2">
+          <h3 className="text-xs font-bold text-[#0F172A]">
+            Blok Persetujuan & Tanda Tangan
+          </h3>
+          <button
+            type="button"
+            onClick={onOpenSignatureModal}
+            className="min-h-[34px] shrink-0 rounded-lg border border-[#1E3A5F] bg-[#EFF6FF] px-2.5 text-[11px] font-bold text-[#1E3A5F]"
+          >
+            {signatureDataUrl ? 'Ubah TTD Saya' : '+ Pasang TTD Saya'}
+          </button>
+        </div>
+
         <div className="grid grid-cols-3 gap-2 text-center text-[11px]">
-          <div className="rounded-xl bg-[#F8FAFC] border border-[#E2E8F0] p-2">
-            <p className="text-[#64748B]">Dibuat Oleh</p>
-            <p className="font-bold text-[#0F172A] mt-1 truncate">
-              {state.meta.preparedByName || state.meta.employeeName || '-'}
-            </p>
-            <p className="text-[10px] text-[#64748B] truncate">{state.meta.preparedByRole}</p>
+          <div className="rounded-xl bg-[#F8FAFC] border border-[#CBD5E1] p-2 flex flex-col justify-between">
+            <p className="text-[#475569] font-semibold">Dibuat Oleh</p>
+            <div className="my-1.5 h-10 flex items-center justify-center">
+              {signatureDataUrl ? (
+                <img
+                  src={signatureDataUrl}
+                  alt="Tanda tangan karyawan"
+                  className="max-h-10 max-w-full object-contain"
+                />
+              ) : (
+                <button
+                  type="button"
+                  onClick={onOpenSignatureModal}
+                  className="text-[10px] font-bold text-[#1E3A5F] underline"
+                >
+                  Ketuk isi TTD
+                </button>
+              )}
+            </div>
+            <div>
+              <p className="font-bold text-[#0F172A] truncate">
+                {state.meta.preparedByName || state.meta.employeeName || '-'}
+              </p>
+              <p className="text-[10px] text-[#64748B] truncate">{state.meta.preparedByRole}</p>
+            </div>
           </div>
-          <div className="rounded-xl bg-[#F8FAFC] border border-[#E2E8F0] p-2">
-            <p className="text-[#64748B]">Mengetahui</p>
-            <p className="font-bold text-[#0F172A] mt-1 truncate">
-              {state.meta.reviewedByName || '-'}
-            </p>
-            <p className="text-[10px] text-[#64748B] truncate">{state.meta.reviewedByRole}</p>
+          <div className="rounded-xl bg-[#F8FAFC] border border-[#CBD5E1] p-2 flex flex-col justify-between">
+            <p className="text-[#475569] font-semibold">Mengetahui</p>
+            <div className="my-1.5 h-10" />
+            <div>
+              <p className="font-bold text-[#0F172A] truncate">
+                {state.meta.reviewedByName || '-'}
+              </p>
+              <p className="text-[10px] text-[#64748B] truncate">{state.meta.reviewedByRole}</p>
+            </div>
           </div>
-          <div className="rounded-xl bg-[#F8FAFC] border border-[#E2E8F0] p-2">
-            <p className="text-[#64748B]">Menyetujui</p>
-            <p className="font-bold text-[#0F172A] mt-1 truncate">
-              {state.meta.approvedByName || '-'}
-            </p>
-            <p className="text-[10px] text-[#64748B] truncate">{state.meta.approvedByRole}</p>
+          <div className="rounded-xl bg-[#F8FAFC] border border-[#CBD5E1] p-2 flex flex-col justify-between">
+            <p className="text-[#475569] font-semibold">Menyetujui</p>
+            <div className="my-1.5 h-10" />
+            <div>
+              <p className="font-bold text-[#0F172A] truncate">
+                {state.meta.approvedByName || '-'}
+              </p>
+              <p className="text-[10px] text-[#64748B] truncate">{state.meta.approvedByRole}</p>
+            </div>
           </div>
         </div>
       </section>
@@ -223,7 +262,7 @@ export function SheetListView({
             onClick={async () => {
               setIsExportingExcel(true);
               try {
-                await exportOvertimeExcel(state);
+                await exportOvertimeExcel(state, signatureDataUrl);
               } finally {
                 setIsExportingExcel(false);
               }
@@ -235,7 +274,7 @@ export function SheetListView({
 
           <button
             type="button"
-            onClick={() => void exportOvertimePdf(state)}
+            onClick={() => void exportOvertimePdf(state, signatureDataUrl)}
             className="min-h-[48px] rounded-xl bg-[#1E3A5F] px-3 text-xs font-bold text-white hover:bg-[#152A45]"
           >
             Unduh PDF

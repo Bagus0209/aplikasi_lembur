@@ -9,6 +9,8 @@ import {
 import { InstallPwaBanner } from './components/InstallPwaBanner';
 import { LoginGateScreen } from './components/LoginGateScreen';
 import { SettingsModal } from './components/SettingsModal';
+import { SignatureModal } from './components/SignatureModal';
+import { loadLocalSignature, saveLocalSignature } from './lib/signatureStore';
 import {
   addOvertimeEntry,
   archiveAndResetPeriod,
@@ -47,6 +49,8 @@ export function App(): React.ReactElement {
 
   const [editingEntry, setEditingEntry] = useState<OvertimeEntry | null>(null);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
+  const [isSignatureOpen, setIsSignatureOpen] = useState(false);
+  const [signatureDataUrl, setSignatureDataUrl] = useState<string>(() => loadLocalSignature());
   const [isBusy, setIsBusy] = useState(false);
   const [syncError, setSyncError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -337,10 +341,12 @@ export function App(): React.ReactElement {
             <SheetListView
               state={state}
               spreadsheetUrl={syncConfig.spreadsheetUrl}
+              signatureDataUrl={signatureDataUrl}
               isBusy={isBusy}
               onEditEntry={(entry) => setEditingEntry(entry)}
               onDeleteEntry={handleDeleteEntry}
               onSortTables={handleSortTables}
+              onOpenSignatureModal={() => setIsSignatureOpen(true)}
               onGoToInput={() => setActiveTab('record')}
             />
           )}
@@ -392,6 +398,21 @@ export function App(): React.ReactElement {
           isBusy={isBusy}
           onClose={() => setEditingEntry(null)}
           onSave={handleUpdateEntry}
+        />
+
+        <SignatureModal
+          isOpen={isSignatureOpen}
+          currentSignature={signatureDataUrl}
+          onClose={() => setIsSignatureOpen(false)}
+          onSave={(dataUrl) => {
+            setSignatureDataUrl(dataUrl);
+            saveLocalSignature(dataUrl);
+            showNotice(
+              dataUrl
+                ? 'Tanda tangan tersimpan dan akan muncul otomatis di ekspor Excel & PDF.'
+                : 'Tanda tangan dihapus.'
+            );
+          }}
         />
       </div>
     </div>

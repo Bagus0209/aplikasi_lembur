@@ -20,7 +20,10 @@ export function buildGoogleSheetXlsxUrl(spreadsheetUrl?: string): string | null 
   return `https://docs.google.com/spreadsheets/d/${match[1]}/export?format=xlsx`;
 }
 
-export async function exportOvertimeExcel(state: OvertimeState): Promise<void> {
+export async function exportOvertimeExcel(
+  state: OvertimeState,
+  signatureDataUrl?: string
+): Promise<void> {
   const ExcelJSMod = await import('exceljs');
   const ExcelJS = ExcelJSMod.default ?? ExcelJSMod;
   const s = computeOvertimeSummary(state);
@@ -207,10 +210,29 @@ export async function exportOvertimeExcel(state: OvertimeState): Promise<void> {
   odTotVal.alignment = { horizontal: 'center', vertical: 'middle' };
   odTotVal.border = thinBorder;
 
-  // Blok Persetujuan / Tanda Tangan (Baris 36-40)
+  // Blok Persetujuan / Tanda Tangan (Baris 36-41) persis seperti Sheet1 asli
   ws.mergeCells('B36:C36');
+  ws.mergeCells('B37:C38');
+  ws.mergeCells('D37:D38');
+  ws.mergeCells('E37:E38');
   ws.mergeCells('B39:C39');
   ws.mergeCells('B40:C40');
+  ws.mergeCells('B41:C41');
+  ws.mergeCells('G41:I41');
+
+  ws.getRow(36).height = 20;
+  ws.getRow(37).height = 28;
+  ws.getRow(38).height = 26;
+  ws.getRow(39).height = 24;
+  ws.getRow(40).height = 19;
+  ws.getRow(41).height = 16;
+
+  // Terapkan border kotak penuh untuk semua sel tanda tangan (B36:E41)
+  for (let r = 36; r <= 41; r++) {
+    for (let c = 2; c <= 5; c++) {
+      ws.getCell(r, c).border = thinBorder;
+    }
+  }
 
   const sigHeaders: Array<[string, string]> = [
     ['B36', 'Dibuat Oleh'],
@@ -220,7 +242,7 @@ export async function exportOvertimeExcel(state: OvertimeState): Promise<void> {
   for (const [ref, text] of sigHeaders) {
     const cell = ws.getCell(ref);
     cell.value = text;
-    cell.font = { name: 'Calibri', size: 10 };
+    cell.font = { name: 'Calibri', size: 10, bold: true };
     cell.alignment = { horizontal: 'center', vertical: 'middle' };
   }
 
@@ -248,6 +270,36 @@ export async function exportOvertimeExcel(state: OvertimeState): Promise<void> {
     cell.alignment = { horizontal: 'center', vertical: 'middle' };
   }
 
+  // Catatan kaki baris 41 sesuai Sheet1
+  const foot1 = ws.getCell('B41');
+  foot1.value = 'Karyawan yang Mengajukan';
+  foot1.font = { name: 'Calibri', size: 8, italic: true };
+  foot1.alignment = { horizontal: 'center', vertical: 'middle' };
+
+  const foot2 = ws.getCell('D41');
+  foot2.value = '*BSS paraf kecil';
+  foot2.font = { name: 'Calibri', size: 8, italic: true };
+  foot2.alignment = { horizontal: 'center', vertical: 'middle' };
+
+  const foot3 = ws.getCell('G41');
+  foot3.value = '*hanya untuk Logistik & SND';
+  foot3.font = { name: 'Calibri', size: 8, italic: true };
+  foot3.alignment = { horizontal: 'left', vertical: 'middle' };
+
+  // Sematkan gambar tanda tangan karyawan di dalam kotak B37:C38 jika tersedia
+  if (signatureDataUrl && signatureDataUrl.startsWith('data:image/')) {
+    const extMatch = signatureDataUrl.match(/^data:image\/(png|jpeg|jpg)/i);
+    const extension = extMatch && extMatch[1].toLowerCase() !== 'png' ? 'jpeg' : 'png';
+    const imageId = workbook.addImage({
+      base64: signatureDataUrl,
+      extension
+    });
+    ws.addImage(imageId, {
+      tl: { col: 1.35, row: 36.15 },
+      ext: { width: 108, height: 62 }
+    });
+  }
+
   const buffer = await workbook.xlsx.writeBuffer();
   const blob = new Blob([buffer], {
     type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
@@ -263,7 +315,10 @@ export async function exportOvertimeExcel(state: OvertimeState): Promise<void> {
   URL.revokeObjectURL(url);
 }
 
-export async function exportOvertimePdf(state: OvertimeState): Promise<void> {
+export async function exportOvertimePdf(
+  state: OvertimeState,
+  signatureDataUrl?: string
+): Promise<void> {
   const { jsPDF } = await import('jspdf');
   const autoTableMod = await import('jspdf-autotable');
   const autoTable = autoTableMod.default;
@@ -345,24 +400,50 @@ export async function exportOvertimePdf(state: OvertimeState): Promise<void> {
   const afterOffdayY =
     (doc as unknown as { lastAutoTable?: { finalY?: number } }).lastAutoTable?.finalY || 195;
 
-  // Blok Tanda Tangan sesuai Sheet1
-  const sigY = Math.min(255, afterOffdayY + 14);
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(9);
-  doc.text('Dibuat Oleh', 20, sigY);
-  doc.text('Mengetahui', 88, sigY);
-  doc.text('Menyetujui', 148, sigY);
+  // Blok Tanda Tangan berkotak sesuai Sheet1
+  const sigY = Math.min(248, afterOffdayY + 10);
+  const colX = [14, 72, 130];
+  const colW = 58;
+  doc.setDrawColor(15, 23, 42);
+  doc.setLineWidth(0.25);
 
-  doc.setFont('helvetica', 'bold');
-  doc.text(`( ${state.meta.preparedByName || state.meta.employeeName || 'Karyawan'} )`, 16, sigY + 20);
-  doc.text(state.meta.reviewedByName || 'Team Leader', 88, sigY + 20);
-  doc.text(state.meta.approvedByName || 'Chief', 148, sigY + 20);
+  const labels = ['Dibuat Oleh', 'Mengetahui', 'Menyetujui'];
+  const names = [
+    `( ${state.meta.preparedByName || state.meta.employeeName || 'Karyawan'} )`,
+    state.meta.reviewedByName || '',
+    state.meta.approvedByName || ''
+  ];
+  const roles = [
+    state.meta.preparedByRole || state.meta.department || '',
+    state.meta.reviewedByRole || '',
+    state.meta.approvedByRole || ''
+  ];
 
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(8);
-  doc.text(state.meta.preparedByRole || state.meta.department || '', 20, sigY + 25);
-  doc.text(state.meta.reviewedByRole || '', 88, sigY + 25);
-  doc.text(state.meta.approvedByRole || '', 148, sigY + 25);
+  for (let i = 0; i < 3; i++) {
+    const x = colX[i];
+    const cx = x + colW / 2;
+    doc.rect(x, sigY, colW, 7);
+    doc.rect(x, sigY + 7, colW, 18);
+    doc.rect(x, sigY + 25, colW, 7);
+    doc.rect(x, sigY + 32, colW, 6);
+
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(8.5);
+    doc.text(labels[i], cx, sigY + 4.8, { align: 'center' });
+    doc.text(names[i], cx, sigY + 29.8, { align: 'center' });
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(7.5);
+    doc.text(roles[i], cx, sigY + 36.2, { align: 'center' });
+  }
+
+  if (signatureDataUrl && signatureDataUrl.startsWith('data:image/')) {
+    try {
+      const fmt = signatureDataUrl.includes('image/jpeg') ? 'JPEG' : 'PNG';
+      doc.addImage(signatureDataUrl, fmt, colX[0] + 14, sigY + 8.5, 30, 15);
+    } catch {
+      // Abaikan jika gambar tidak valid
+    }
+  }
 
   const safePeriod = (state.meta.period || 'Overtime').replace(/[^\w-]+/g, '_');
   doc.save(`Overtime_Sheet_${safePeriod}.pdf`);
