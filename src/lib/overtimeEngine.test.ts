@@ -10,6 +10,7 @@ import {
   previewQuotaWithNewEntry,
   resolveTableType
 } from './overtimeEngine';
+import { buildOvertimeSummaryText } from './reportExporter';
 import type { OvertimeState } from './types';
 
 describe('Mesin Perhitungan LemburKu (Overtime Sheet)', () => {
@@ -154,5 +155,50 @@ describe('Mesin Perhitungan LemburKu (Overtime Sheet)', () => {
     expect(computeChronologicalSlot(existing, '2026-11-12', '17:30')).toBe(1);
     expect(computeChronologicalSlot(existing, '2026-11-18', '17:30')).toBe(2);
     expect(computeChronologicalSlot(existing, '2026-11-25', '17:30')).toBe(3);
+  });
+
+  it('membuat teks summary lemburan siap salin dengan format Hari / Jam yang benar', () => {
+    const state: OvertimeState = {
+      ...createEmptyOvertimeState(),
+      meta: {
+        ...createEmptyOvertimeState().meta,
+        employeeName: 'Karyawan Contoh'
+      },
+      workdayEntries: [
+        {
+          rowIndex: 7,
+          no: 1,
+          tableType: 'workday',
+          date: '2026-11-10',
+          dayName: 'Selasa',
+          description: 'Site A',
+          startTime: '17:30',
+          endTime: '21:00',
+          sheetHours: 3.5,
+          accurateHours: 3.5,
+          durationMinutes: 210
+        }
+      ],
+      offdayEntries: [
+        {
+          rowIndex: 27,
+          no: 1,
+          tableType: 'offday',
+          date: '2026-11-14',
+          dayName: 'Sabtu',
+          description: 'Site B',
+          startTime: '08:30',
+          endTime: '17:30',
+          sheetHours: 9,
+          accurateHours: 9,
+          durationMinutes: 540
+        }
+      ]
+    };
+
+    const text = buildOvertimeSummaryText(state);
+    expect(text).toBe(
+      'Karyawan Contoh\n\nWORK DAY (Hari/Jam) : 1 Hari / 3,5 Jam\nOff day (Hari/Jam) : 1 Hari / 9 Jam'
+    );
   });
 });

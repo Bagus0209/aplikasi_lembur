@@ -9,6 +9,7 @@ import {
 } from '../lib/overtimeEngine';
 import {
   buildGoogleSheetXlsxUrl,
+  buildOvertimeSummaryText,
   exportOvertimeExcel,
   exportOvertimePdf
 } from '../lib/reportExporter';
@@ -39,8 +40,27 @@ export function SheetListView({
 }: SheetListViewProps): React.ReactElement {
   const [confirmRow, setConfirmRow] = useState<number | null>(null);
   const [isExportingExcel, setIsExportingExcel] = useState(false);
+  const [copiedSummary, setCopiedSummary] = useState(false);
   const s = computeOvertimeSummary(state);
   const sheetXlsxUrl = buildGoogleSheetXlsxUrl(spreadsheetUrl);
+  const summaryText = buildOvertimeSummaryText(state);
+
+  const handleCopySummary = async () => {
+    try {
+      await navigator.clipboard.writeText(summaryText);
+    } catch {
+      const ta = document.createElement('textarea');
+      ta.value = summaryText;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand('copy');
+      document.body.removeChild(ta);
+    }
+    setCopiedSummary(true);
+    window.setTimeout(() => setCopiedSummary(false), 2500);
+  };
 
   const renderList = (
     title: string,
@@ -171,6 +191,31 @@ export function SheetListView({
           </button>
         </div>
       </div>
+
+      {/* Summary Lemburan (Siap Salin ke WA / Chat) */}
+      <section
+        aria-label="Summary lemburan siap salin"
+        className="rounded-2xl bg-white p-4 border border-[#E2E8F0] space-y-2.5"
+      >
+        <div className="flex items-center justify-between gap-2">
+          <h3 className="text-xs font-bold text-[#0F172A]">Summary Lemburan</h3>
+          <button
+            type="button"
+            onClick={() => void handleCopySummary()}
+            className={`min-h-[44px] shrink-0 cursor-pointer rounded-xl px-3.5 text-xs font-bold transition-colors ${
+              copiedSummary
+                ? 'bg-[#0D6848] text-white'
+                : 'bg-[#1E3A5F] text-white hover:bg-[#152A45]'
+            }`}
+          >
+            {copiedSummary ? 'Tersalin!' : 'Salin Summary'}
+          </button>
+        </div>
+
+        <pre className="whitespace-pre-wrap rounded-xl bg-[#F8FAFC] border border-[#E2E8F0] px-3.5 py-3 text-xs leading-relaxed font-semibold text-[#0F172A] select-all font-sans tnum">
+          {summaryText}
+        </pre>
+      </section>
 
       {renderList(
         'Tabel Atas: Lembur Hari Kerja (Workday)',

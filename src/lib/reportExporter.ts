@@ -13,6 +13,26 @@ function hhmmToExcelDecimal(hhmm: string): number {
   return Number((h + m / 100).toFixed(2));
 }
 
+function formatHoursSummaryValue(hours: number): string {
+  const rounded = Math.round(hours * 100) / 100;
+  if (Number.isInteger(rounded)) return String(rounded);
+  return rounded.toFixed(2).replace(/0$/, '').replace('.', ',');
+}
+
+export function buildOvertimeSummaryText(state: OvertimeState): string {
+  const s = computeOvertimeSummary(state);
+  const name = state.meta.employeeName || state.meta.preparedByName || 'Karyawan';
+  const wdDays = state.workdayEntries.length;
+  const odDays = state.offdayEntries.length;
+
+  return [
+    name,
+    '',
+    `WORK DAY (Hari/Jam) : ${wdDays} Hari / ${formatHoursSummaryValue(s.workdayHours)} Jam`,
+    `Off day (Hari/Jam) : ${odDays} Hari / ${formatHoursSummaryValue(s.offdayHours)} Jam`
+  ].join('\n');
+}
+
 export function buildGoogleSheetXlsxUrl(spreadsheetUrl?: string): string | null {
   if (!spreadsheetUrl) return null;
   const match = spreadsheetUrl.match(/\/spreadsheets\/d\/([a-zA-Z0-9-_]+)/);
