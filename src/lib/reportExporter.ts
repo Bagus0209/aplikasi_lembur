@@ -315,136 +315,344 @@ export async function exportOvertimeExcel(
   URL.revokeObjectURL(url);
 }
 
-export async function exportOvertimePdf(
+function formatDateDashIndo(isoDate: string): string {
+  const short = formatDateShortIndo(isoDate);
+  return short.replace(/ /g, '-');
+}
+
+function formatTimeDot(hhmm: string): string {
+  const [hStr, mStr] = hhmm.split(':');
+  const h = Number(hStr);
+  const m = mStr || '00';
+  if (!Number.isFinite(h)) return hhmm.replace(':', '.');
+  return `${h}.${m}`;
+}
+
+export async function buildOvertimePdfDoc(
   state: OvertimeState,
   signatureDataUrl?: string
-): Promise<void> {
+) {
   const { jsPDF } = await import('jspdf');
-  const autoTableMod = await import('jspdf-autotable');
-  const autoTable = autoTableMod.default;
   const s = computeOvertimeSummary(state);
 
-  const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
-  const pageWidth = doc.internal.pageSize.getWidth();
+  // A4 Landscape (297mm x 210mm) persis seperti Form Overtime resmi kantor
+  const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
 
-  // Header
-  doc.setFillColor(30, 58, 95);
-  doc.rect(0, 0, pageWidth, 24, 'F');
-  doc.setTextColor(255, 255, 255);
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(14);
-  doc.text('OVERTIME SHEET', 14, 11);
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(9.5);
-  doc.text(`Periode: ${state.meta.period || '-'}  |  Form: ${state.meta.docCode || '02-007.03'}`, 14, 18);
+  const marginX = 18;
+  const totalW = 261; // 297 - 36
 
-  // Identitas Karyawan
-  doc.setTextColor(15, 23, 42);
-  doc.setFontSize(9.5);
-  doc.text(`Name of Employee : ${state.meta.employeeName || '-'}`, 14, 32);
-  doc.text(`NIK Karyawan     : ${state.meta.nik || '-'}`, 14, 37);
-  doc.text(`Department       : ${state.meta.department || '-'}`, 110, 32);
-  doc.text(`Branch           : ${state.meta.branch || '-'}`, 110, 37);
+  // Lebar 8 kolom tabel (jumlah = 261mm)
+  const colW = [8, 22, 27, 108, 28, 28, 17, 23];
+  const colX: number[] = [];
+  let accX = marginX;
+  for (const w of colW) {
+    colX.push(accX);
+    accX += w;
+  }
 
-  // Tabel 1: Workday
-  doc.setFont('helvetica', 'bold');
-  doc.text(`1. Lembur Hari Kerja (Workday) - Total: ${s.workdayHours.toFixed(2)} Jam`, 14, 46);
+  // Batas kolom header atas yang sejajar lurus dengan tabel & blok tanda tangan:
+  // - Kotak kiri kosong: A..C (colX[0] .. colX[3], lebar 57mm)
+  // - Label identitas (Name of Employee dst): colX[3] .. colX[3]+44 (lebar 44mm)
+  // - Nilai identitas (Bagus Sulistyo dst): colX[3]+44 .. colX[6] (lebar 120mm)
+  // - Kotak kanan kosong: colX[6] .. marginX+totalW (lebar 40mm)
+  const metaLabelX = colX[3];
+  const metaLabelW = 44;
+  const metaValX = metaLabelX + metaLabelW;
+  const metaValW = colX[6] - metaValX;
+  const rightBoxX = colX[6];
+  const rightBoxW = colW[6] + colW[7];
 
-  autoTable(doc, {
-    startY: 49,
-    head: [['No.', 'Date', 'Workday', 'Description', 'Start', 'End', 'Total Hours']],
-    body: state.workdayEntries.map((item, idx) => [
-      String(idx + 1),
-      formatDateShortIndo(item.date),
-      item.dayName,
-      item.description,
-      item.startTime.replace(':', '.'),
-      item.endTime.replace(':', '.'),
-      item.accurateHours.toFixed(2)
-    ]),
-    foot: [['', '', '', '', '', 'Total', s.workdayHours.toFixed(2)]],
-    styles: { fontSize: 8.2, cellPadding: 2 },
-    headStyles: { fillColor: [30, 58, 95], textColor: 255 },
-    footStyles: { fillColor: [241, 245, 249], textColor: [15, 23, 42], fontStyle: 'bold' }
-  });
+  const drawTextCentered = (
+    text: string,
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    fontSize: number,
+    bold = false,
+    color: [number, number, number] = [0, 0, 0]
+  ) => {
+    doc.setFont('helvetica', bold ? 'bold' : 'normal');
+    doc.setFontSize(fontSize);
+    doc.setTextColor(color[0], color[1], color[2]);
+    const lines = doc.splitTextToSize(text, Math.max(4, w - 2));
+    const lineH = fontSize * 0.38;
+    const blockH = lines.length * lineH;
+    const startY = y + (h - blockH) / 2 + lineH * 0.78;
+    for (let i = 0; i < lines.length; i++) {
+      doc.text(String(lines[i]), x + w / 2, startY + i * lineH, { align: 'center' });
+    }
+  };
 
-  const afterWorkdayY =
-    (doc as unknown as { lastAutoTable?: { finalY?: number } }).lastAutoTable?.finalY || 120;
+  const drawTextLeft = (
+    text: string,
+    x: number,
+    y: number,
+    h: number,
+    fontSize: number,
+    bold = false,
+    padLeft = 1.5
+  ) => {
+    doc.setFont('helvetica', bold ? 'bold' : 'normal');
+    doc.setFontSize(fontSize);
+    doc.setTextColor(0, 0, 0);
+    doc.text(text, x + padLeft, y + h / 2 + fontSize * 0.13);
+  };
 
-  // Tabel 2: Off Day
-  doc.setFont('helvetica', 'bold');
-  doc.text(
-    `2. Lembur Hari Libur (Off Day) - Total: ${s.offdayHours.toFixed(2)} Jam`,
-    14,
-    afterWorkdayY + 9
-  );
+  // Sesuaikan tinggi baris secara dinamis agar seluruh form muat rapi dalam 1 halaman A4 Landscape
+  const wdCount = Math.max(1, state.workdayEntries.length);
+  const odCount = Math.max(1, state.offdayEntries.length);
+  const totalDataRows = wdCount + odCount;
+  const rowH = totalDataRows > 18 ? 4.3 : totalDataRows > 15 ? 4.7 : 5.0;
 
-  autoTable(doc, {
-    startY: afterWorkdayY + 12,
-    head: [['No.', 'Date', 'Off Day', 'Description', 'Start', 'End', 'Total Hours']],
-    body: state.offdayEntries.map((item, idx) => [
-      String(idx + 1),
-      formatDateShortIndo(item.date),
-      item.dayName,
-      item.description,
-      item.startTime.replace(':', '.'),
-      item.endTime.replace(':', '.'),
-      item.accurateHours.toFixed(2)
-    ]),
-    foot: [['', '', '', '', '', 'Total', s.offdayHours.toFixed(2)]],
-    styles: { fontSize: 8.2, cellPadding: 2 },
-    headStyles: { fillColor: [180, 83, 9], textColor: 255 },
-    footStyles: { fillColor: [255, 251, 235], textColor: [15, 23, 42], fontStyle: 'bold' }
-  });
+  let curY = 20;
 
-  const afterOffdayY =
-    (doc as unknown as { lastAutoTable?: { finalY?: number } }).lastAutoTable?.finalY || 195;
+  // =========================================================================
+  // 1. BLOK IDENTITAS KARYAWAN (Baris 1-5)
+  // =========================================================================
+  const metaRowH = 4.6;
+  const metaBlockH = metaRowH * 5;
+  const metaItems: Array<[string, string]> = [
+    ['Name of Employee', state.meta.employeeName || ''],
+    ['NIK Karyawan', state.meta.nik || ''],
+    ['Department', state.meta.department || ''],
+    ['Overtime Sheet (Periode)', state.meta.period || ''],
+    ['Branch', state.meta.branch || '']
+  ];
 
-  // Blok Tanda Tangan berkotak sesuai Sheet1
-  const sigY = Math.min(248, afterOffdayY + 10);
-  const colX = [14, 72, 130];
-  const colW = 58;
-  doc.setDrawColor(15, 23, 42);
+  doc.setDrawColor(0, 0, 0);
   doc.setLineWidth(0.25);
 
-  const labels = ['Dibuat Oleh', 'Mengetahui', 'Menyetujui'];
-  const names = [
-    `( ${state.meta.preparedByName || state.meta.employeeName || 'Karyawan'} )`,
+  // Kotak kiri & kotak kanan
+  doc.rect(colX[0], curY, colX[3] - colX[0], metaBlockH);
+  doc.rect(rightBoxX, curY, rightBoxW, metaBlockH);
+
+  // 5 baris identitas di tengah
+  for (let i = 0; i < metaItems.length; i++) {
+    const ry = curY + i * metaRowH;
+    doc.rect(metaLabelX, ry, metaLabelW, metaRowH);
+    doc.rect(metaValX, ry, metaValW, metaRowH);
+    drawTextLeft(metaItems[i][0], metaLabelX, ry, metaRowH, 7.8, true, 1.4);
+    drawTextLeft(metaItems[i][1], metaValX, ry, metaRowH, 7.8, true, 1.4);
+  }
+
+  // Bingkai luar agak tebal di sekeliling blok identitas (persis PDF contoh)
+  doc.setLineWidth(0.5);
+  doc.rect(colX[0], curY, totalW, metaBlockH);
+  doc.setLineWidth(0.22);
+
+  curY += metaBlockH;
+
+  // =========================================================================
+  // 2. TABEL ATAS: WORKDAY (Menempel langsung di bawah blok identitas)
+  // =========================================================================
+  const wdHeaderH = 8.2;
+  doc.setFillColor(0, 0, 0);
+  doc.rect(colX[0], curY, totalW, wdHeaderH, 'F');
+  const wdHeaders = [
+    'No.',
+    'Date',
+    'Workday',
+    'Description',
+    'Starting Time',
+    'Ending Time',
+    'Total\nHours',
+    'Authorized\nSignature'
+  ];
+  for (let c = 0; c < wdHeaders.length; c++) {
+    drawTextCentered(wdHeaders[c], colX[c], curY, colW[c], wdHeaderH, 7.6, true, [255, 255, 255]);
+  }
+  curY += wdHeaderH;
+
+  const wdRowsToRender: Array<OvertimeEntry | null> =
+    state.workdayEntries.length > 0 ? state.workdayEntries : [null];
+
+  for (let i = 0; i < wdRowsToRender.length; i++) {
+    const item = wdRowsToRender[i];
+    const vals = item
+      ? [
+          String(i + 1),
+          formatDateDashIndo(item.date),
+          item.dayName,
+          item.description,
+          formatTimeDot(item.startTime),
+          formatTimeDot(item.endTime),
+          item.accurateHours.toFixed(2),
+          ''
+        ]
+      : [String(i + 1), '', '', '', '', '', '0.00', ''];
+
+    for (let c = 0; c < colW.length; c++) {
+      doc.rect(colX[c], curY, colW[c], rowH);
+      if (vals[c]) {
+        drawTextCentered(vals[c], colX[c], curY, colW[c], rowH, 7.2, false, [0, 0, 0]);
+      }
+    }
+    curY += rowH;
+  }
+
+  // Baris Total Workday (Ending Time kotak hitam "Total", Total Hours angka, Authorized kotak kosong)
+  const wdTotalH = 5.2;
+  doc.setFillColor(0, 0, 0);
+  doc.rect(colX[5], curY, colW[5], wdTotalH, 'F');
+  drawTextCentered('Total', colX[5], curY, colW[5], wdTotalH, 7.5, true, [255, 255, 255]);
+  doc.rect(colX[6], curY, colW[6], wdTotalH);
+  drawTextCentered(s.workdayHours.toFixed(2), colX[6], curY, colW[6], wdTotalH, 7.5, true, [0, 0, 0]);
+  doc.rect(colX[7], curY, colW[7], wdTotalH);
+
+  curY += wdTotalH + 5.5;
+
+  // =========================================================================
+  // 3. TABEL BAWAH: OFF DAY
+  // =========================================================================
+  const odHeaderH = 5.4;
+  doc.setFillColor(0, 0, 0);
+  doc.rect(colX[0], curY, totalW, odHeaderH, 'F');
+  const odHeaders = [
+    'No.',
+    'Date',
+    'Off Day',
+    'Description',
+    'Starting Time',
+    'Ending Time',
+    'Total',
+    'Authorized'
+  ];
+  for (let c = 0; c < odHeaders.length; c++) {
+    drawTextCentered(odHeaders[c], colX[c], curY, colW[c], odHeaderH, 7.6, true, [255, 255, 255]);
+  }
+  curY += odHeaderH;
+
+  const odRowsToRender: Array<OvertimeEntry | null> =
+    state.offdayEntries.length > 0 ? state.offdayEntries : [null];
+
+  for (let i = 0; i < odRowsToRender.length; i++) {
+    const item = odRowsToRender[i];
+    const vals = item
+      ? [
+          String(i + 1),
+          formatDateDashIndo(item.date),
+          item.dayName,
+          item.description,
+          formatTimeDot(item.startTime),
+          formatTimeDot(item.endTime),
+          item.accurateHours.toFixed(2),
+          ''
+        ]
+      : [String(i + 1), '', '', '', '', '', '0.00', ''];
+
+    for (let c = 0; c < colW.length; c++) {
+      doc.rect(colX[c], curY, colW[c], rowH);
+      if (vals[c]) {
+        drawTextCentered(vals[c], colX[c], curY, colW[c], rowH, 7.2, false, [0, 0, 0]);
+      }
+    }
+    curY += rowH;
+  }
+
+  // Baris Total Off Day (kotak hitam agak tinggi persis seperti PDF contoh)
+  const odTotalH = 9.5;
+  doc.setFillColor(0, 0, 0);
+  doc.rect(colX[5], curY, colW[5], odTotalH, 'F');
+  drawTextCentered('Total', colX[5], curY, colW[5], odTotalH, 7.6, true, [255, 255, 255]);
+  drawTextCentered(s.offdayHours.toFixed(2), colX[6], curY, colW[6], odTotalH, 7.6, false, [0, 0, 0]);
+  doc.rect(colX[7], curY, colW[7], odTotalH);
+
+  // =========================================================================
+  // 4. BLOK TANDA TANGAN (Persis sejajar dengan kolom PDF contoh)
+  //    - Tanpa tanda tangan atasan (Mengetahui & Menyetujui kosong)
+  //    - Tetap memasukkan tanda tangan karyawan (Dibuat Oleh)
+  // =========================================================================
+  const sigTopY = Math.min(162, curY + odTotalH + 5);
+  const sigSpacerW = colW[0]; // 8mm kolom kiri kosong
+  const sigColW = [colW[1] + colW[2], metaLabelW, 64]; // 49mm, 44mm, 64mm
+  const sigColX = [
+    colX[0] + sigSpacerW,
+    colX[0] + sigSpacerW + sigColW[0],
+    colX[0] + sigSpacerW + sigColW[0] + sigColW[1]
+  ];
+
+  const rHdrH = 5.5;
+  const rBoxH = 16.5;
+  const rNameH = 6.5;
+  const rRoleH = 5.5;
+  const rFootH = 4.5;
+
+  // Kolom spacer kiri sempit (persis seperti baris A36..A40 di template contoh)
+  doc.rect(colX[0], sigTopY, sigSpacerW, rHdrH);
+  doc.rect(colX[0], sigTopY + rHdrH, sigSpacerW, rBoxH / 2);
+  doc.rect(colX[0], sigTopY + rHdrH + rBoxH / 2, sigSpacerW, rBoxH / 2);
+  doc.rect(colX[0], sigTopY + rHdrH + rBoxH, sigSpacerW, rNameH);
+  doc.rect(colX[0], sigTopY + rHdrH + rBoxH + rNameH, sigSpacerW, rRoleH);
+
+  const sigLabels = ['Dibuat Oleh', 'Mengetahui', 'Menyetujui'];
+  const sigNames = [
+    `(          ${state.meta.preparedByName || state.meta.employeeName || 'Karyawan'}          )`,
     state.meta.reviewedByName || '',
     state.meta.approvedByName || ''
   ];
-  const roles = [
+  const sigRoles = [
     state.meta.preparedByRole || state.meta.department || '',
     state.meta.reviewedByRole || '',
     state.meta.approvedByRole || ''
   ];
 
   for (let i = 0; i < 3; i++) {
-    const x = colX[i];
-    const cx = x + colW / 2;
-    doc.rect(x, sigY, colW, 7);
-    doc.rect(x, sigY + 7, colW, 18);
-    doc.rect(x, sigY + 25, colW, 7);
-    doc.rect(x, sigY + 32, colW, 6);
+    const x = sigColX[i];
+    const w = sigColW[i];
 
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(8.5);
-    doc.text(labels[i], cx, sigY + 4.8, { align: 'center' });
-    doc.text(names[i], cx, sigY + 29.8, { align: 'center' });
-    doc.setFont('helvetica', 'normal');
-    doc.setFontSize(7.5);
-    doc.text(roles[i], cx, sigY + 36.2, { align: 'center' });
+    // Header (Dibuat Oleh / Mengetahui / Menyetujui)
+    doc.rect(x, sigTopY, w, rHdrH);
+    drawTextCentered(sigLabels[i], x, sigTopY, w, rHdrH, 7.6, false, [0, 0, 0]);
+
+    // Kotak ruang tanda tangan
+    doc.rect(x, sigTopY + rHdrH, w, rBoxH);
+
+    // Nama
+    doc.rect(x, sigTopY + rHdrH + rBoxH, w, rNameH);
+    drawTextCentered(sigNames[i], x, sigTopY + rHdrH + rBoxH, w, rNameH, 7.6, false, [0, 0, 0]);
+
+    // Jabatan
+    doc.rect(x, sigTopY + rHdrH + rBoxH + rNameH, w, rRoleH);
+    drawTextCentered(sigRoles[i], x, sigTopY + rHdrH + rBoxH + rNameH, w, rRoleH, 7.5, false, [0, 0, 0]);
   }
 
+  // Sematkan HANYA tanda tangan karyawan di kotak "Dibuat Oleh" (Mengetahui & Menyetujui dibiarkan kosong)
   if (signatureDataUrl && signatureDataUrl.startsWith('data:image/')) {
     try {
       const fmt = signatureDataUrl.includes('image/jpeg') ? 'JPEG' : 'PNG';
-      doc.addImage(signatureDataUrl, fmt, colX[0] + 14, sigY + 8.5, 30, 15);
+      const imgW = 19;
+      const imgH = 13.5;
+      const imgX = sigColX[0] + (sigColW[0] - imgW) / 2;
+      const imgY = sigTopY + rHdrH + (rBoxH - imgH) / 2;
+      doc.addImage(signatureDataUrl, fmt, imgX, imgY, imgW, imgH);
     } catch {
       // Abaikan jika gambar tidak valid
     }
   }
 
+  // Baris catatan kaki paling bawah (persis template contoh)
+  const footY = sigTopY + rHdrH + rBoxH + rNameH + rRoleH;
+  doc.line(colX[0], footY + rFootH, colX[0] + totalW, footY + rFootH);
+  doc.line(colX[0], footY, colX[0], footY + rFootH);
+  doc.line(sigColX[1], footY, sigColX[1], footY + rFootH);
+  doc.line(sigColX[2], footY, sigColX[2], footY + rFootH);
+  doc.line(colX[5], footY, colX[5], footY + rFootH);
+  doc.line(colX[0] + totalW, footY, colX[0] + totalW, footY + rFootH);
+
+  drawTextLeft('Karyawan yang Mengajukan', colX[0], footY, rFootH, 7.0, false, 1.0);
+  drawTextCentered('*BSS paraf kecil', sigColX[1], footY, sigColW[1], rFootH, 7.0, false, [0, 0, 0]);
+  drawTextLeft('*hanya untuk Logistik & SND', colX[5], footY, rFootH, 7.0, false, 1.0);
+
+  return doc;
+}
+
+export async function exportOvertimePdf(
+  state: OvertimeState,
+  signatureDataUrl?: string
+): Promise<void> {
+  const doc = await buildOvertimePdfDoc(state, signatureDataUrl);
   const safePeriod = (state.meta.period || 'Overtime').replace(/[^\w-]+/g, '_');
-  doc.save(`Overtime_Sheet_${safePeriod}.pdf`);
+  const safeName = (state.meta.employeeName || 'Karyawan').split(' ')[0].replace(/[^\w-]+/g, '');
+  doc.save(`Form_Overtime_${safePeriod}_${safeName}.pdf`);
 }
