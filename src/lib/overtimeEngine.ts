@@ -227,15 +227,24 @@ export function computeOvertimeSummary(
     quotaStatus = 'warning';
   }
 
+  const workdaySlotsMax =
+    state.tableSlots && state.tableSlots.workdayMax > 0
+      ? state.tableSlots.workdayMax
+      : WORKDAY_MAX_SLOTS;
+  const offdaySlotsMax =
+    state.tableSlots && state.tableSlots.offdayMax > 0
+      ? state.tableSlots.offdayMax
+      : OFFDAY_MAX_SLOTS;
+
   return {
     workdayHours: wd.hours,
     workdayMinutes: wd.minutes,
     workdaySlotsUsed: state.workdayEntries.length,
-    workdaySlotsMax: WORKDAY_MAX_SLOTS,
+    workdaySlotsMax,
     offdayHours: od.hours,
     offdayMinutes: od.minutes,
     offdaySlotsUsed: state.offdayEntries.length,
-    offdaySlotsMax: OFFDAY_MAX_SLOTS,
+    offdaySlotsMax,
     combinedHours,
     combinedMinutes,
     quotaUsedHours,

@@ -6,7 +6,8 @@ import type {
   QuotaScope,
   QuotaSettings,
   SheetMeta,
-  SyncConfig
+  SyncConfig,
+  TableSlots
 } from './types';
 
 const STORAGE_STATE_KEY = 'lemburku_state_v1';
@@ -22,7 +23,8 @@ export function loadLocalOvertimeState(): OvertimeState {
       meta: { ...empty.meta, ...(parsed.meta || {}) },
       workdayEntries: Array.isArray(parsed.workdayEntries) ? parsed.workdayEntries : [],
       offdayEntries: Array.isArray(parsed.offdayEntries) ? parsed.offdayEntries : [],
-      quotaSettings: { ...empty.quotaSettings, ...(parsed.quotaSettings || {}) }
+      quotaSettings: { ...empty.quotaSettings, ...(parsed.quotaSettings || {}) },
+      tableSlots: parsed.tableSlots
     };
   } catch {
     return createEmptyOvertimeState();
@@ -81,6 +83,7 @@ interface AppsScriptResponse {
   workdayEntries?: OvertimeEntry[];
   offdayEntries?: OvertimeEntry[];
   quotaSettings?: QuotaSettings;
+  tableSlots?: TableSlots;
 }
 
 async function callAppsScript(
@@ -124,7 +127,16 @@ function parseResponseState(res: AppsScriptResponse): OvertimeState {
     meta: { ...empty.meta, ...(res.meta || {}) },
     workdayEntries: Array.isArray(res.workdayEntries) ? res.workdayEntries : [],
     offdayEntries: Array.isArray(res.offdayEntries) ? res.offdayEntries : [],
-    quotaSettings: { ...empty.quotaSettings, ...(res.quotaSettings || {}) }
+    quotaSettings: { ...empty.quotaSettings, ...(res.quotaSettings || {}) },
+    tableSlots:
+      res.tableSlots &&
+      Number(res.tableSlots.workdayMax) > 0 &&
+      Number(res.tableSlots.offdayMax) > 0
+        ? {
+            workdayMax: Number(res.tableSlots.workdayMax),
+            offdayMax: Number(res.tableSlots.offdayMax)
+          }
+        : undefined
   };
 }
 

@@ -51,7 +51,9 @@ export function RecordOvertimeView({
   const targetEntries =
     targetTable === 'offday' ? state.offdayEntries : state.workdayEntries;
   const maxSlots =
-    targetTable === 'offday' ? OFFDAY_MAX_SLOTS : WORKDAY_MAX_SLOTS;
+    targetTable === 'offday'
+      ? state.tableSlots?.offdayMax || OFFDAY_MAX_SLOTS
+      : state.tableSlots?.workdayMax || WORKDAY_MAX_SLOTS;
   const isTableFull = targetEntries.length >= maxSlots;
   const predictedSlot = computeChronologicalSlot(targetEntries, date, startTime);
   const willShiftOthers = predictedSlot <= targetEntries.length;

@@ -3,9 +3,7 @@ import { IconEdit } from '../components/Icons';
 import {
   computeOvertimeSummary,
   formatDateShortIndo,
-  formatHours,
-  OFFDAY_MAX_SLOTS,
-  WORKDAY_MAX_SLOTS
+  formatHours
 } from '../lib/overtimeEngine';
 import {
   buildGoogleSheetXlsxUrl,
@@ -222,7 +220,7 @@ export function SheetListView({
         'bg-[#EFF6FF] text-[#1E3A5F]',
         state.workdayEntries,
         s.workdayHours,
-        WORKDAY_MAX_SLOTS
+        s.workdaySlotsMax
       )}
 
       {renderList(
@@ -230,7 +228,7 @@ export function SheetListView({
         'bg-[#FFFBEB] text-[#B45309]',
         state.offdayEntries,
         s.offdayHours,
-        OFFDAY_MAX_SLOTS
+        s.offdaySlotsMax
       )}
 
       {/* Ringkasan Blok Tanda Tangan + Atur Tanda Tangan Digital */}

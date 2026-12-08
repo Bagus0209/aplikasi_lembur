@@ -1,8 +1,6 @@
 import {
   computeOvertimeSummary,
-  formatDateShortIndo,
-  OFFDAY_MAX_SLOTS,
-  WORKDAY_MAX_SLOTS
+  formatDateShortIndo
 } from './overtimeEngine';
 import type { OvertimeEntry, OvertimeState } from './types';
 
@@ -194,70 +192,82 @@ export async function exportOvertimeExcel(
     }
   };
 
-  // Tabel 1: Workday (Baris 6 header, 7-21 data, 23 Total)
-  writeTableHeader(6, 'Workday');
-  writeTableRows(7, WORKDAY_MAX_SLOTS, state.workdayEntries);
+  // Hitung posisi baris tabel secara dinamis agar mendukung variasi jumlah slot (misal 15/7 maupun 14/10)
+  const wdSlots = Math.max(s.workdaySlotsMax, state.workdayEntries.length);
+  const odSlots = Math.max(s.offdaySlotsMax, state.offdayEntries.length);
+  const wdFirstRow = 7;
+  const wdLastRow = wdFirstRow + wdSlots - 1;
+  const wdTotalRow = wdLastRow + 2;
+  const odHeaderRow = wdTotalRow + 3;
+  const odFirstRow = odHeaderRow + 1;
+  const odLastRow = odFirstRow + odSlots - 1;
+  const odTotalRow = odLastRow + 1;
+  const sigStart = odTotalRow + 2;
 
-  const wdTotLbl = ws.getCell('G23');
+  // Tabel 1: Workday
+  writeTableHeader(6, 'Workday');
+  writeTableRows(wdFirstRow, wdSlots, state.workdayEntries);
+
+  const wdTotLbl = ws.getCell(`G${wdTotalRow}`);
   wdTotLbl.value = 'Total';
   wdTotLbl.fill = blackHeaderFill;
   wdTotLbl.font = { name: 'Calibri', size: 10, bold: true, color: { argb: 'FFFFFFFF' } };
   wdTotLbl.alignment = { horizontal: 'center', vertical: 'middle' };
   wdTotLbl.border = thinBorder;
 
-  const wdTotVal = ws.getCell('H23');
-  wdTotVal.value = { formula: 'SUM(H7:H21)', result: s.workdayHours };
+  const wdTotVal = ws.getCell(`H${wdTotalRow}`);
+  wdTotVal.value = { formula: `SUM(H${wdFirstRow}:H${wdLastRow})`, result: s.workdayHours };
   wdTotVal.numFmt = '0.00';
   wdTotVal.font = { name: 'Calibri', size: 10, bold: true };
   wdTotVal.alignment = { horizontal: 'center', vertical: 'middle' };
   wdTotVal.border = thinBorder;
 
-  // Tabel 2: Off Day (Baris 26 header, 27-33 data, 34 Total)
-  writeTableHeader(26, 'Off Day');
-  writeTableRows(27, OFFDAY_MAX_SLOTS, state.offdayEntries);
+  // Tabel 2: Off Day
+  writeTableHeader(odHeaderRow, 'Off Day');
+  writeTableRows(odFirstRow, odSlots, state.offdayEntries);
 
-  const odTotLbl = ws.getCell('G34');
+  const odTotLbl = ws.getCell(`G${odTotalRow}`);
   odTotLbl.value = 'Total';
   odTotLbl.fill = blackHeaderFill;
   odTotLbl.font = { name: 'Calibri', size: 10, bold: true, color: { argb: 'FFFFFFFF' } };
   odTotLbl.alignment = { horizontal: 'center', vertical: 'middle' };
   odTotLbl.border = thinBorder;
 
-  const odTotVal = ws.getCell('H34');
-  odTotVal.value = { formula: 'SUM(H27:H33)', result: s.offdayHours };
+  const odTotVal = ws.getCell(`H${odTotalRow}`);
+  odTotVal.value = { formula: `SUM(H${odFirstRow}:H${odLastRow})`, result: s.offdayHours };
   odTotVal.numFmt = '0.00';
   odTotVal.font = { name: 'Calibri', size: 10, bold: true };
   odTotVal.alignment = { horizontal: 'center', vertical: 'middle' };
   odTotVal.border = thinBorder;
 
-  // Blok Persetujuan / Tanda Tangan (Baris 36-41) persis seperti Sheet1 asli
-  ws.mergeCells('B36:C36');
-  ws.mergeCells('B37:C38');
-  ws.mergeCells('D37:D38');
-  ws.mergeCells('E37:E38');
-  ws.mergeCells('B39:C39');
-  ws.mergeCells('B40:C40');
-  ws.mergeCells('B41:C41');
-  ws.mergeCells('G41:I41');
+  // Blok Persetujuan / Tanda Tangan (6 baris: sigStart .. sigStart+5) persis seperti Sheet1 asli
+  ws.mergeCells(`B${sigStart}:C${sigStart}`);
+  ws.mergeCells(`B${sigStart + 1}:C${sigStart + 2}`);
+  ws.mergeCells(`D${sigStart + 1}:D${sigStart + 2}`);
+  ws.mergeCells(`E${sigStart + 1}:E${sigStart + 2}`);
+  ws.mergeCells(`B${sigStart + 3}:C${sigStart + 3}`);
+  ws.mergeCells(`B${sigStart + 4}:C${sigStart + 4}`);
+  ws.mergeCells(`B${sigStart + 5}:C${sigStart + 5}`);
+  ws.mergeCells(`G${sigStart + 5}:I${sigStart + 5}`);
 
-  ws.getRow(36).height = 20;
-  ws.getRow(37).height = 28;
-  ws.getRow(38).height = 26;
-  ws.getRow(39).height = 24;
-  ws.getRow(40).height = 19;
-  ws.getRow(41).height = 16;
+  ws.getRow(sigStart).height = 20;
+  ws.getRow(sigStart + 1).height = 28;
+  ws.getRow(sigStart + 2).height = 26;
+  ws.getRow(sigStart + 3).height = 24;
+  ws.getRow(sigStart + 4).height = 19;
+  ws.getRow(sigStart + 5).height = 16;
 
-  // Terapkan border kotak penuh untuk semua sel tanda tangan (B36:E41)
-  for (let r = 36; r <= 41; r++) {
+  // Terapkan border kotak penuh untuk semua sel tanda tangan
+  for (let r = sigStart; r <= sigStart + 5; r++) {
     for (let c = 2; c <= 5; c++) {
       ws.getCell(r, c).border = thinBorder;
     }
   }
 
   const sigHeaders: Array<[string, string]> = [
-    ['B36', 'Dibuat Oleh'],
-    ['D36', 'Mengetahui'],
-    ['E36', 'Menyetujui']
+    [`B${sigStart}`, 'Dibuat Oleh'],
+    [`D${sigStart}`, 'Mengetahui'],
+    [`E${sigStart}`, 'Menyetujui']
   ];
   for (const [ref, text] of sigHeaders) {
     const cell = ws.getCell(ref);
@@ -267,9 +277,9 @@ export async function exportOvertimeExcel(
   }
 
   const sigNames: Array<[string, string]> = [
-    ['B39', `( ${state.meta.preparedByName || state.meta.employeeName || 'Karyawan'} )`],
-    ['D39', state.meta.reviewedByName || ''],
-    ['E39', state.meta.approvedByName || '']
+    [`B${sigStart + 3}`, `( ${state.meta.preparedByName || state.meta.employeeName || 'Karyawan'} )`],
+    [`D${sigStart + 3}`, state.meta.reviewedByName || ''],
+    [`E${sigStart + 3}`, state.meta.approvedByName || '']
   ];
   for (const [ref, text] of sigNames) {
     const cell = ws.getCell(ref);
@@ -279,9 +289,9 @@ export async function exportOvertimeExcel(
   }
 
   const sigRoles: Array<[string, string]> = [
-    ['B40', state.meta.preparedByRole || state.meta.department || ''],
-    ['D40', state.meta.reviewedByRole || ''],
-    ['E40', state.meta.approvedByRole || '']
+    [`B${sigStart + 4}`, state.meta.preparedByRole || state.meta.department || ''],
+    [`D${sigStart + 4}`, state.meta.reviewedByRole || ''],
+    [`E${sigStart + 4}`, state.meta.approvedByRole || '']
   ];
   for (const [ref, text] of sigRoles) {
     const cell = ws.getCell(ref);
@@ -290,23 +300,23 @@ export async function exportOvertimeExcel(
     cell.alignment = { horizontal: 'center', vertical: 'middle' };
   }
 
-  // Catatan kaki baris 41 sesuai Sheet1
-  const foot1 = ws.getCell('B41');
+  // Catatan kaki sesuai Sheet1
+  const foot1 = ws.getCell(`B${sigStart + 5}`);
   foot1.value = 'Karyawan yang Mengajukan';
   foot1.font = { name: 'Calibri', size: 8, italic: true };
   foot1.alignment = { horizontal: 'center', vertical: 'middle' };
 
-  const foot2 = ws.getCell('D41');
+  const foot2 = ws.getCell(`D${sigStart + 5}`);
   foot2.value = '*BSS paraf kecil';
   foot2.font = { name: 'Calibri', size: 8, italic: true };
   foot2.alignment = { horizontal: 'center', vertical: 'middle' };
 
-  const foot3 = ws.getCell('G41');
+  const foot3 = ws.getCell(`G${sigStart + 5}`);
   foot3.value = '*hanya untuk Logistik & SND';
   foot3.font = { name: 'Calibri', size: 8, italic: true };
   foot3.alignment = { horizontal: 'left', vertical: 'middle' };
 
-  // Sematkan gambar tanda tangan karyawan di dalam kotak B37:C38 jika tersedia
+  // Sematkan gambar tanda tangan karyawan di dalam kotak B(sigStart+1):C(sigStart+2) jika tersedia
   if (signatureDataUrl && signatureDataUrl.startsWith('data:image/')) {
     const extMatch = signatureDataUrl.match(/^data:image\/(png|jpeg|jpg)/i);
     const extension = extMatch && extMatch[1].toLowerCase() !== 'png' ? 'jpeg' : 'png';
@@ -315,7 +325,7 @@ export async function exportOvertimeExcel(
       extension
     });
     ws.addImage(imageId, {
-      tl: { col: 1.35, row: 36.15 },
+      tl: { col: 1.35, row: sigStart + 0.15 },
       ext: { width: 108, height: 62 }
     });
   }

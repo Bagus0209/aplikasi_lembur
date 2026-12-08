@@ -36,11 +36,17 @@ export interface QuotaSettings {
   quotaScope: QuotaScope; // 'workday' | 'combined'
 }
 
+export interface TableSlots {
+  workdayMax: number;
+  offdayMax: number;
+}
+
 export interface OvertimeState {
   meta: SheetMeta;
   workdayEntries: OvertimeEntry[];
   offdayEntries: OvertimeEntry[];
   quotaSettings: QuotaSettings;
+  tableSlots?: TableSlots;
 }
 
 export interface SyncConfig {

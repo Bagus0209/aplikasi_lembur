@@ -201,4 +201,17 @@ describe('Mesin Perhitungan LemburKu (Overtime Sheet)', () => {
       'Karyawan Contoh\n\nWORK DAY (Hari/Jam) : 1 Hari / 3,5 Jam\nOff day (Hari/Jam) : 1 Hari / 9 Jam'
     );
   });
+
+  it('mengikuti jumlah slot tabel dinamis dari Sheet (misal 14 Workday / 10 Off Day)', () => {
+    const state: OvertimeState = {
+      ...createEmptyOvertimeState(),
+      tableSlots: {
+        workdayMax: 14,
+        offdayMax: 10
+      }
+    };
+    const summary = computeOvertimeSummary(state);
+    expect(summary.workdaySlotsMax).toBe(14);
+    expect(summary.offdaySlotsMax).toBe(10);
+  });
 });

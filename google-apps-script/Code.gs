@@ -14,14 +14,6 @@
 const DEFAULT_SECRET_PIN = "123456"; // <-- GANTI DENGAN PIN RAHASIA ANDA
 const SHEET_SETTINGS = "Pengaturan_App";
 
-const WORKDAY_FIRST_ROW = 7;
-const WORKDAY_LAST_ROW = 21; // 15 slot (No. 1 s/d 15)
-const WORKDAY_TOTAL_CELL = "H23";
-
-const OFFDAY_FIRST_ROW = 27;
-const OFFDAY_LAST_ROW = 33; // 7 slot (No. 1 s/d 7; baris 34 adalah Total)
-const OFFDAY_TOTAL_CELL = "H34";
-
 const HARI_INDO = ["Minggu", "Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu"];
 
 function setupDatabase() {
@@ -117,6 +109,7 @@ function doPost(e) {
 
 function handleSyncAll_(ss, settings) {
   const sheet = getMainFormSheet_(ss);
+  const layout = detectSheetLayout_(sheet);
 
   const meta = {
     employeeName: String(sheet.getRange("E1").getDisplayValue() || "").trim(),
@@ -125,16 +118,16 @@ function handleSyncAll_(ss, settings) {
     period: String(sheet.getRange("E4").getDisplayValue() || "").trim(),
     branch: String(sheet.getRange("E5").getDisplayValue() || "").trim(),
     docCode: String(sheet.getRange("H1").getDisplayValue() || "").trim(),
-    preparedByName: String(sheet.getRange("B39").getDisplayValue() || "").replace(/[()]/g, "").trim(),
-    preparedByRole: String(sheet.getRange("B40").getDisplayValue() || "").trim(),
-    reviewedByName: String(sheet.getRange("D39").getDisplayValue() || "").trim(),
-    reviewedByRole: String(sheet.getRange("D40").getDisplayValue() || "").trim(),
-    approvedByName: String(sheet.getRange("E39").getDisplayValue() || "").trim(),
-    approvedByRole: String(sheet.getRange("E40").getDisplayValue() || "").trim()
+    preparedByName: String(sheet.getRange(layout.sigNameRow, 2).getDisplayValue() || "").replace(/[()]/g, "").trim(),
+    preparedByRole: String(sheet.getRange(layout.sigRoleRow, 2).getDisplayValue() || "").trim(),
+    reviewedByName: String(sheet.getRange(layout.sigNameRow, 4).getDisplayValue() || "").trim(),
+    reviewedByRole: String(sheet.getRange(layout.sigRoleRow, 4).getDisplayValue() || "").trim(),
+    approvedByName: String(sheet.getRange(layout.sigNameRow, 5).getDisplayValue() || "").trim(),
+    approvedByRole: String(sheet.getRange(layout.sigRoleRow, 5).getDisplayValue() || "").trim()
   };
 
-  const workdayEntries = readTableEntries_(ss, sheet, "workday", WORKDAY_FIRST_ROW, WORKDAY_LAST_ROW);
-  const offdayEntries = readTableEntries_(ss, sheet, "offday", OFFDAY_FIRST_ROW, OFFDAY_LAST_ROW);
+  const workdayEntries = readTableEntries_(ss, sheet, "workday", layout.workdayFirstRow, layout.workdayLastRow);
+  const offdayEntries = readTableEntries_(ss, sheet, "offday", layout.offdayFirstRow, layout.offdayLastRow);
 
   return {
     ok: true,
@@ -144,6 +137,10 @@ function handleSyncAll_(ss, settings) {
     meta: meta,
     workdayEntries: workdayEntries,
     offdayEntries: offdayEntries,
+    tableSlots: {
+      workdayMax: layout.workdayLastRow - layout.workdayFirstRow + 1,
+      offdayMax: layout.offdayLastRow - layout.offdayFirstRow + 1
+    },
     quotaSettings: {
       maxHours: Number(settings.max_hours) || 40,
       quotaScope: settings.quota_scope === "combined" ? "combined" : "workday"
@@ -153,62 +150,66 @@ function handleSyncAll_(ss, settings) {
 
 function handleAddEntry_(ss, settings, payload) {
   const sheet = getMainFormSheet_(ss);
+  const layout = detectSheetLayout_(sheet);
   const tableType = payload.tableType === "offday" ? "offday" : "workday";
-  const firstRow = tableType === "offday" ? OFFDAY_FIRST_ROW : WORKDAY_FIRST_ROW;
-  const lastRow = tableType === "offday" ? OFFDAY_LAST_ROW : WORKDAY_LAST_ROW;
+  const firstRow = tableType === "offday" ? layout.offdayFirstRow : layout.workdayFirstRow;
+  const lastRow = tableType === "offday" ? layout.offdayLastRow : layout.workdayLastRow;
+  const maxSlots = lastRow - firstRow + 1;
 
   const targetRow = findFirstEmptyRow_(sheet, firstRow, lastRow);
   if (targetRow === -1) {
     throw new Error(
       tableType === "offday"
-        ? "Slot tabel Off Day (7 baris) sudah penuh. Arsipkan & mulai periode baru terlebih dahulu."
-        : "Slot tabel Workday (15 baris) sudah penuh. Arsipkan & mulai periode baru terlebih dahulu."
+        ? "Slot tabel Off Day (" + maxSlots + " baris) sudah penuh. Arsipkan & mulai periode baru terlebih dahulu."
+        : "Slot tabel Workday (" + maxSlots + " baris) sudah penuh. Arsipkan & mulai periode baru terlebih dahulu."
     );
   }
 
   writeEntryToRow_(sheet, targetRow, payload);
-  sortTableByDate_(ss, sheet, tableType);
-  ensureTotalFormulas_(sheet);
+  sortTableByDate_(ss, sheet, tableType, layout);
+  ensureTotalFormulas_(sheet, layout);
 
   return handleSyncAll_(ss, settings);
 }
 
 function handleUpdateEntry_(ss, settings, payload) {
   const sheet = getMainFormSheet_(ss);
+  const layout = detectSheetLayout_(sheet);
   const oldRow = Number(payload.rowIndex);
-  const oldTable = oldRow >= OFFDAY_FIRST_ROW && oldRow <= OFFDAY_LAST_ROW ? "offday" : "workday";
+  const oldTable = oldRow >= layout.offdayFirstRow && oldRow <= layout.offdayLastRow ? "offday" : "workday";
   const newTable = payload.tableType === "offday" ? "offday" : "workday";
 
   if (oldTable === newTable) {
-    validateRowInTable_(oldRow, newTable);
+    validateRowInTable_(oldRow, newTable, layout);
     writeEntryToRow_(sheet, oldRow, payload);
-    sortTableByDate_(ss, sheet, newTable);
+    sortTableByDate_(ss, sheet, newTable, layout);
   } else {
-    validateRowInTable_(oldRow, oldTable);
-    const destFirst = newTable === "offday" ? OFFDAY_FIRST_ROW : WORKDAY_FIRST_ROW;
-    const destLast = newTable === "offday" ? OFFDAY_LAST_ROW : WORKDAY_LAST_ROW;
+    validateRowInTable_(oldRow, oldTable, layout);
+    const destFirst = newTable === "offday" ? layout.offdayFirstRow : layout.workdayFirstRow;
+    const destLast = newTable === "offday" ? layout.offdayLastRow : layout.workdayLastRow;
     const destRow = findFirstEmptyRow_(sheet, destFirst, destLast);
     if (destRow === -1) {
       throw new Error("Slot pada tabel tujuan sudah penuh.");
     }
     writeEntryToRow_(sheet, destRow, payload);
-    clearRowAndCompact_(sheet, oldRow, oldTable);
-    sortTableByDate_(ss, sheet, oldTable);
-    sortTableByDate_(ss, sheet, newTable);
+    clearRowAndCompact_(sheet, oldRow, oldTable, layout);
+    sortTableByDate_(ss, sheet, oldTable, layout);
+    sortTableByDate_(ss, sheet, newTable, layout);
   }
 
-  ensureTotalFormulas_(sheet);
+  ensureTotalFormulas_(sheet, layout);
   return handleSyncAll_(ss, settings);
 }
 
 function handleDeleteEntry_(ss, settings, payload) {
   const sheet = getMainFormSheet_(ss);
+  const layout = detectSheetLayout_(sheet);
   const rowIndex = Number(payload.rowIndex);
-  const tableType = rowIndex >= OFFDAY_FIRST_ROW && rowIndex <= OFFDAY_LAST_ROW ? "offday" : "workday";
-  validateRowInTable_(rowIndex, tableType);
-  clearRowAndCompact_(sheet, rowIndex, tableType);
-  sortTableByDate_(ss, sheet, tableType);
-  ensureTotalFormulas_(sheet);
+  const tableType = rowIndex >= layout.offdayFirstRow && rowIndex <= layout.offdayLastRow ? "offday" : "workday";
+  validateRowInTable_(rowIndex, tableType, layout);
+  clearRowAndCompact_(sheet, rowIndex, tableType, layout);
+  sortTableByDate_(ss, sheet, tableType, layout);
+  ensureTotalFormulas_(sheet, layout);
   return handleSyncAll_(ss, settings);
 }
 
@@ -229,17 +230,19 @@ function handleUpdateSettings_(ss, settingsSheet, payload) {
 
 function handleFixFormulas_(ss, settings) {
   const sheet = getMainFormSheet_(ss);
-  fixTableFormulas_(sheet, WORKDAY_FIRST_ROW, WORKDAY_LAST_ROW);
-  fixTableFormulas_(sheet, OFFDAY_FIRST_ROW, OFFDAY_LAST_ROW);
-  ensureTotalFormulas_(sheet);
+  const layout = detectSheetLayout_(sheet);
+  fixTableFormulas_(sheet, layout.workdayFirstRow, layout.workdayLastRow);
+  fixTableFormulas_(sheet, layout.offdayFirstRow, layout.offdayLastRow);
+  ensureTotalFormulas_(sheet, layout);
   return handleSyncAll_(ss, settings);
 }
 
 function handleSortTables_(ss, settings) {
   const sheet = getMainFormSheet_(ss);
-  sortTableByDate_(ss, sheet, "workday");
-  sortTableByDate_(ss, sheet, "offday");
-  ensureTotalFormulas_(sheet);
+  const layout = detectSheetLayout_(sheet);
+  sortTableByDate_(ss, sheet, "workday", layout);
+  sortTableByDate_(ss, sheet, "offday", layout);
+  ensureTotalFormulas_(sheet, layout);
   return handleSyncAll_(ss, settings);
 }
 
@@ -247,10 +250,10 @@ function handleSortTables_(ss, settings) {
  * Mengurutkan seluruh baris terisi pada tabel Workday / Off Day berdasarkan tanggal terkecil -> terbesar
  * tanpa mengubah nomor urut kolom A, merge D:E, border, logo, maupun blok tanda tangan.
  */
-function sortTableByDate_(ss, sheet, tableType) {
+function sortTableByDate_(ss, sheet, tableType, layout) {
   const tz = ss.getSpreadsheetTimeZone() || "Asia/Jakarta";
-  const firstRow = tableType === "offday" ? OFFDAY_FIRST_ROW : WORKDAY_FIRST_ROW;
-  const lastRow = tableType === "offday" ? OFFDAY_LAST_ROW : WORKDAY_LAST_ROW;
+  const firstRow = tableType === "offday" ? layout.offdayFirstRow : layout.workdayFirstRow;
+  const lastRow = tableType === "offday" ? layout.offdayLastRow : layout.workdayLastRow;
   const numRows = lastRow - firstRow + 1;
   const values = sheet.getRange(firstRow, 1, numRows, 8).getValues();
 
@@ -300,6 +303,7 @@ function sortTableByDate_(ss, sheet, tableType) {
 
 function handleArchiveAndReset_(ss, settings, payload) {
   const sheet = getMainFormSheet_(ss);
+  const layout = detectSheetLayout_(sheet);
   const currentPeriod = String(sheet.getRange("E4").getDisplayValue() || "Periode").trim();
   const nextPeriod = String(payload.nextPeriod || "").trim();
   if (!nextPeriod) {
@@ -316,11 +320,11 @@ function handleArchiveAndReset_(ss, settings, payload) {
   const copied = sheet.copyTo(ss);
   copied.setName(archiveName);
 
-  // Kosongkan HANYA isi data tabel Workday (7..21) dan Off Day (27..33)
-  clearTableRowsOnly_(sheet, WORKDAY_FIRST_ROW, WORKDAY_LAST_ROW);
-  clearTableRowsOnly_(sheet, OFFDAY_FIRST_ROW, OFFDAY_LAST_ROW);
+  // Kosongkan HANYA isi data tabel Workday dan Off Day sesuai posisi baris yang terdeteksi otomatis
+  clearTableRowsOnly_(sheet, layout.workdayFirstRow, layout.workdayLastRow);
+  clearTableRowsOnly_(sheet, layout.offdayFirstRow, layout.offdayLastRow);
   sheet.getRange("E4").setValue(nextPeriod);
-  ensureTotalFormulas_(sheet);
+  ensureTotalFormulas_(sheet, layout);
 
   return handleSyncAll_(ss, settings);
 }
@@ -400,9 +404,9 @@ function writeEntryToRow_(sheet, rowIndex, payload) {
   sheet.getRange(rowIndex, 8).setValue(accurateHours).setNumberFormat("0.00");
 }
 
-function clearRowAndCompact_(sheet, rowIndex, tableType) {
-  const firstRow = tableType === "offday" ? OFFDAY_FIRST_ROW : WORKDAY_FIRST_ROW;
-  const lastRow = tableType === "offday" ? OFFDAY_LAST_ROW : WORKDAY_LAST_ROW;
+function clearRowAndCompact_(sheet, rowIndex, tableType, layout) {
+  const firstRow = tableType === "offday" ? layout.offdayFirstRow : layout.workdayFirstRow;
+  const lastRow = tableType === "offday" ? layout.offdayLastRow : layout.workdayLastRow;
 
   const remaining = [];
   for (var r = firstRow; r <= lastRow; r++) {
@@ -467,9 +471,21 @@ function computeHoursFromSheetDecimals_(startVal, endVal) {
   return Math.round((diffMin / 60) * 100) / 100;
 }
 
-function ensureTotalFormulas_(sheet) {
-  sheet.getRange(WORKDAY_TOTAL_CELL).setFormula("=SUM(H" + WORKDAY_FIRST_ROW + ":H" + WORKDAY_LAST_ROW + ")").setNumberFormat("0.00");
-  sheet.getRange(OFFDAY_TOTAL_CELL).setFormula("=SUM(H" + OFFDAY_FIRST_ROW + ":H" + OFFDAY_LAST_ROW + ")").setNumberFormat("0.00");
+function ensureTotalFormulas_(sheet, layout) {
+  sheet
+    .getRange(layout.workdayTotalRow, 8)
+    .setFormula("=SUM(H" + layout.workdayFirstRow + ":H" + layout.workdayLastRow + ")")
+    .setNumberFormat("0.00");
+  sheet
+    .getRange(layout.offdayTotalRow, 8)
+    .setFormula("=SUM(H" + layout.offdayFirstRow + ":H" + layout.offdayLastRow + ")")
+    .setNumberFormat("0.00");
+
+  // Pulihkan header kolom H pada baris header Off Day jika sebelumnya sempat tertimpa rumus Total
+  const odHeaderH = sheet.getRange(layout.offdayHeaderRow, 8);
+  if (odHeaderH.getFormula()) {
+    odHeaderH.setValue("Total");
+  }
 }
 
 function findFirstEmptyRow_(sheet, firstRow, lastRow) {
@@ -481,12 +497,147 @@ function findFirstEmptyRow_(sheet, firstRow, lastRow) {
   return -1;
 }
 
-function validateRowInTable_(rowIndex, tableType) {
-  const minR = tableType === "offday" ? OFFDAY_FIRST_ROW : WORKDAY_FIRST_ROW;
-  const maxR = tableType === "offday" ? OFFDAY_LAST_ROW : WORKDAY_LAST_ROW;
+function validateRowInTable_(rowIndex, tableType, layout) {
+  const minR = tableType === "offday" ? layout.offdayFirstRow : layout.workdayFirstRow;
+  const maxR = tableType === "offday" ? layout.offdayLastRow : layout.workdayLastRow;
   if (!Number.isFinite(rowIndex) || rowIndex < minR || rowIndex > maxR) {
-    throw new Error("Nomor baris tidak valid pada Sheet1.");
+    throw new Error("Nomor baris tidak valid pada Sheet utama.");
   }
+}
+
+function isDarkColor_(hex) {
+  if (!hex || typeof hex !== "string") return false;
+  var clean = hex.replace("#", "").trim();
+  if (clean.length === 3) {
+    clean = clean[0] + clean[0] + clean[1] + clean[1] + clean[2] + clean[2];
+  }
+  if (clean.length !== 6) return false;
+  var r = parseInt(clean.slice(0, 2), 16);
+  var g = parseInt(clean.slice(2, 4), 16);
+  var b = parseInt(clean.slice(4, 6), 16);
+  if (isNaN(r) || isNaN(g) || isNaN(b)) return false;
+  return (0.299 * r + 0.587 * g + 0.114 * b) < 120;
+}
+
+/**
+ * Deteksi otomatis posisi baris tabel Workday, tabel Off Day, baris Total,
+ * dan blok tanda tangan dari struktur Sheet — kompatibel untuk variasi jumlah baris
+ * (misal Workday 15/14 baris, Off Day 7/10 baris, dst).
+ */
+function detectSheetLayout_(sheet) {
+  var maxScan = Math.min(Math.max(sheet.getLastRow() + 5, 45), 70);
+  var values = sheet.getRange(1, 1, maxScan, 8).getDisplayValues();
+  var bgs = sheet.getRange(1, 1, maxScan, 8).getBackgrounds();
+
+  var workdayHeaderRow = 6;
+  for (var r = 1; r <= maxScan; r++) {
+    var colC = String(values[r - 1][2] || "").trim().toLowerCase();
+    var colA = String(values[r - 1][0] || "").trim().toLowerCase();
+    if (colC === "workday" || (colA === "no." && colC.indexOf("work") !== -1)) {
+      workdayHeaderRow = r;
+      break;
+    }
+  }
+
+  var offdayHeaderRow = 26;
+  for (var r2 = workdayHeaderRow + 2; r2 <= maxScan; r2++) {
+    var colC2 = String(values[r2 - 1][2] || "").trim().toLowerCase();
+    if (
+      colC2 === "off day" ||
+      colC2 === "offday" ||
+      (colC2.indexOf("off") !== -1 && isDarkColor_(bgs[r2 - 1][2]))
+    ) {
+      offdayHeaderRow = r2;
+      break;
+    }
+  }
+
+  var workdayFirstRow = workdayHeaderRow + 1;
+  var workdayTotalRow = -1;
+  var workdayLastRow = workdayFirstRow;
+
+  for (var rw = workdayFirstRow; rw < offdayHeaderRow; rw++) {
+    var gText = String(values[rw - 1][6] || "").trim().toLowerCase();
+    var gDark = isDarkColor_(bgs[rw - 1][6]);
+    if (gText === "total" || gDark) {
+      workdayTotalRow = rw;
+      break;
+    }
+    var aNum = Number(String(values[rw - 1][0] || "").trim());
+    if (aNum > 0) {
+      workdayLastRow = rw;
+    }
+  }
+  if (workdayTotalRow === -1) {
+    workdayTotalRow = Math.min(workdayLastRow + 1, offdayHeaderRow - 1);
+  }
+  if (workdayLastRow >= workdayTotalRow) {
+    workdayLastRow = workdayTotalRow - 1;
+  }
+
+  var offdayFirstRow = offdayHeaderRow + 1;
+  var offdayTotalRow = -1;
+  var offdayLastRow = offdayFirstRow;
+
+  for (var ro = offdayFirstRow; ro <= maxScan; ro++) {
+    var gTextO = String(values[ro - 1][6] || "").trim().toLowerCase();
+    var gDarkO = isDarkColor_(bgs[ro - 1][6]);
+    var bTextO = String(values[ro - 1][1] || "").trim().toLowerCase();
+    if (gTextO === "total" || gDarkO) {
+      offdayTotalRow = ro;
+      break;
+    }
+    if (bTextO.indexOf("dibuat") !== -1) {
+      offdayTotalRow = ro - 1;
+      break;
+    }
+    var aNumO = Number(String(values[ro - 1][0] || "").trim());
+    if (aNumO > 0) {
+      offdayLastRow = ro;
+    }
+  }
+  if (offdayTotalRow === -1) {
+    offdayTotalRow = offdayLastRow + 1;
+  }
+  if (offdayLastRow >= offdayTotalRow) {
+    offdayLastRow = offdayTotalRow - 1;
+  }
+
+  var sigHeaderRow = Math.min(offdayTotalRow + 2, maxScan);
+  for (var rs = offdayTotalRow + 1; rs <= maxScan; rs++) {
+    var bTextS = String(values[rs - 1][1] || "").trim().toLowerCase();
+    var dTextS = String(values[rs - 1][3] || "").trim().toLowerCase();
+    if (bTextS.indexOf("dibuat") !== -1 || dTextS.indexOf("mengetahui") !== -1) {
+      sigHeaderRow = rs;
+      break;
+    }
+  }
+
+  var sigNameRow = Math.min(sigHeaderRow + 3, maxScan);
+  for (var rn = sigHeaderRow + 1; rn <= Math.min(sigHeaderRow + 6, maxScan); rn++) {
+    var bVal = String(values[rn - 1][1] || "").trim();
+    var dVal = String(values[rn - 1][3] || "").trim();
+    var eVal = String(values[rn - 1][4] || "").trim();
+    if (bVal || dVal || eVal) {
+      sigNameRow = rn;
+      break;
+    }
+  }
+  var sigRoleRow = Math.min(sigNameRow + 1, maxScan);
+
+  return {
+    workdayHeaderRow: workdayHeaderRow,
+    workdayFirstRow: workdayFirstRow,
+    workdayLastRow: workdayLastRow,
+    workdayTotalRow: workdayTotalRow,
+    offdayHeaderRow: offdayHeaderRow,
+    offdayFirstRow: offdayFirstRow,
+    offdayLastRow: offdayLastRow,
+    offdayTotalRow: offdayTotalRow,
+    sigHeaderRow: sigHeaderRow,
+    sigNameRow: sigNameRow,
+    sigRoleRow: sigRoleRow
+  };
 }
 
 function getMainFormSheet_(ss) {
